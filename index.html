@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#09090d">
+<title>SynapseMax — Discover Movies</title>
+<style>
+:root{color-scheme:dark;--bg:#09090d;--panel:#15151e;--muted:#9696a8;--accent:#a78bfa;--text:#f8f7ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+header{height:70px;padding:0 6%;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ffffff12;position:sticky;top:0;background:#09090deF;backdrop-filter:blur(16px);z-index:5}
+.logo{font-size:23px;font-weight:900;letter-spacing:-1px}.logo span{color:var(--accent)}
+nav{display:flex;gap:24px}nav a{color:#c5c3d3;text-decoration:none;font-size:14px}
+main{max-width:1450px;margin:auto;padding:28px 6% 100px}
+.hero{min-height:290px;padding:36px;border-radius:24px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;background:radial-gradient(ellipse at 85% 15%,#7447b955,transparent 45%),linear-gradient(115deg,#211b37,#11111a 65%,#29203d);border:1px solid #ffffff12;overflow:hidden}
+.eyebrow{color:#c4b5fd;text-transform:uppercase;letter-spacing:3px;font-size:11px;font-weight:800}
+h1{font-size:clamp(36px,6vw,66px);letter-spacing:-2px;line-height:1.02;margin:14px 0}
+.hero p{color:#c5c1d3;max-width:490px;line-height:1.7;font-size:14px}
+.search{display:flex;width:min(100%,560px);gap:8px;margin-top:18px}
+input{min-width:0;flex:1;background:#0e0d17;border:1px solid #ffffff20;border-radius:12px;padding:15px;color:white;font-size:14px;outline:none}
+input:focus{border-color:var(--accent)}
+button{border:0;border-radius:12px;padding:0 19px;background:var(--accent);color:#171126;font-weight:800;cursor:pointer}
+.section-head{display:flex;justify-content:space-between;align-items:center;margin:36px 0 18px;gap:10px}
+h2{font-size:21px;margin:0;letter-spacing:-.5px}
+.sub{font-size:12px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:20px 14px}
+.movie{min-width:0;cursor:pointer}
+.poster{aspect-ratio:2/3;border-radius:13px;overflow:hidden;background:linear-gradient(145deg,#242136,#101018);position:relative;border:1px solid #ffffff10}
+.poster img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .25s}
+.movie:hover .poster img{transform:scale(1.045)}
+.rating{position:absolute;top:8px;left:8px;padding:5px 7px;border-radius:7px;background:#09090ddd;font-size:11px;font-weight:800}
+.movie h3{font-size:13px;line-height:1.4;margin:9px 0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.year{font-size:11px;color:var(--muted)}
+.status{padding:34px 12px;color:var(--muted);text-align:center;grid-column:1/-1;font-size:14px}
+footer{text-align:center;color:#777587;font-size:12px;border-top:1px solid #ffffff12;padding:25px}
+.bottom{display:none}
+@media(max-width:1000px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:600px){
+header{height:60px;padding:0 18px}.logo{font-size:21px}nav{display:none}
+main{padding:17px 16px 95px}.hero{min-height:310px;padding:24px 20px;border-radius:18px}
+h1{font-size:43px}.hero p{font-size:13px}.search{gap:6px}input{padding:13px 11px;font-size:13px}button{padding:0 13px;font-size:12px}
+.section-head{margin:28px 0 15px}h2{font-size:19px}
+.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 11px}
+.movie h3{font-size:12px}.poster{border-radius:10px}
+.bottom{display:flex;position:fixed;z-index:6;bottom:0;left:0;right:0;background:#101018f5;backdrop-filter:blur(16px);border-top:1px solid #ffffff15;justify-content:space-around;padding:12px 5px calc(12px + env(safe-area-inset-bottom))}
+.bottom a{color:#c5c3d3;text-decoration:none;font-size:11px;text-align:center}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Synapse<span>Max</span></div>
+  <nav><a href="#home">Home</a><a href="#movies">Discover</a><a href="#search">Search</a></nav>
+  <div class="sub">MOVIE DISCOVERY</div>
+</header>
+<main id="home">
+  <section class="hero">
+    <div class="eyebrow">Your next favourite starts here</div>
+    <h1>Find your<br>next obsession.</h1>
+    <p>Explore movies, discover hidden gems, and find something worth watching.</p>
+    <form class="search" id="search">
+      <input id="query" placeholder="Search movies..." autocomplete="off" aria-label="Search movies">
+      <button type="submit">Search</button>
+    </form>
+  </section>
+  <div class="section-head" id="movies">
+    <h2 id="heading">Trending this week</h2>
+    <span class="sub" id="count">Discover something new</span>
+  </div>
+  <section class="grid" id="grid"><div class="status">Loading movies…</div></section>
+</main>
+<footer>SynapseMax · Discover your next movie<br><br>Movie data provided by TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
+<div class="bottom">
+  <a href
+
+cd ~/SynapseMax-v2
+
+cat > functions/api/movies.js <<'EOF'
+export async function onRequestGet({ request, env }) {
+  const apiKey = env.TMDB_API_KEY;
+
+  if (!apiKey) {
+    return Response.json(
+      { error: "TMDB API key is not configured yet." },
+      { status: 503 }
+    );
+  }
+
+  const url = new URL(request.url);
+  const query = (url.searchParams.get("query") || "").trim();
+
+  if (query.length > 100) {
+    return Response.json(
+      { error: "Search query is too long." },
+      { status: 400 }
+    );
+  }
+
+  const endpoint = query
+    ? "https://api.themoviedb.org/3/search/movie"
+    : "https://api.themoviedb.org/3/trending/movie/week";
+
+  const apiUrl = new URL(endpoint);
+  apiUrl.searchParams.set("api_key", apiKey);
+  apiUrl.searchParams.set("language", "en-US");
+
+  if (query) apiUrl.searchParams.set("query", query);
+
+  try {
+    const response = await fetch(apiUrl.toString());
+
+    if (!response.ok) {
+      return Response.json(
+        { error: "Movie service returned an error. Check your TMDB API key." },
+        { status: 502 }
+      );
+    }
+
+    const data = await response.json();
+
+    const results = (data.results || []).map(movie => ({
+      id: movie.id,
+      title: movie.title || movie.original_title || "Untitled",
+      year: movie.release_date
+        ? movie.release_date.slice(0, 4)
+        : "",
+      rating: movie.vote_average || 0,
+      poster: movie.poster_path
+        ? "https://image.tmdb.org/t/p/w500" + movie.poster_path
+        : null
+    }));
+
+    return Response.json(
+      { results },
+      {
+        headers: {
+          "Cache-Control": "public, max-age=300",
+          "X-Content-Type-Options": "nosniff"
+        }
+      }
+    );
+  } catch {
+    return Response.json(
+      { error: "Unable to reach the movie service. Try again later." },
+      { status: 502 }
+    );
+  }
+}
