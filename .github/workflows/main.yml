@@ -29,7 +29,7 @@ jobs:
             --exclude='.github/' \
             /tmp/vysetv/ ./
 
-      - name: Commit imported source
+      - name: Commit imported source if changes exist
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -37,7 +37,7 @@ jobs:
           git add -A
 
           if git diff --cached --quiet; then
-            echo "No new files to import."
+            echo "No changes to commit."
           else
             git commit -m "Import VyseTV foundation for SynapseMax V3"
             git push
