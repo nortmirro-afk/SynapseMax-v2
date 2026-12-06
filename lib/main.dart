@@ -1,0 +1,319 @@
+import 'dart:async';
+
+import 'core/accent.dart';
+import 'data/account/account.dart';
+import 'data/account/account_sync.dart';
+import 'data/sources/addons.dart' show Addons;
+import 'data/sources/badges.dart' show Badges;
+import 'data/audiobooks/audiobook_player.dart' show AudiobookPlayer;
+import 'data/discord/discord_presence.dart' show DiscordPresence;
+import 'data/playback/now_playing.dart';
+import 'data/manga/manga_library.dart' show MangaFavorites, MangaHistory;
+import 'data/manga/sites/site_list.dart' show MangaSites;
+import 'data/party/alerts.dart' show PartyAlerts;
+import 'data/party/dms.dart' show Dms;
+import 'data/party/friends.dart' show Friends;
+import 'data/party/party.dart' show PartyPresence;
+import 'data/party/party_live.dart' show PartyLive;
+import 'data/party/party_music.dart' show PartyMusic;
+import 'data/party/lounges.dart' show Lounges;
+import 'data/party/rooms.dart' show Rooms;
+import 'data/party/voice.dart' show Voice;
+import 'data/party/watch_party.dart' show WatchParty;
+import 'data/app_settings.dart';
+import 'data/net.dart' show EncryptedDns;
+import 'data/catalog/tmdb.dart' show MyList;
+import 'data/catalog/tmdb_key.dart' show TmdbKey;
+import 'data/downloads/downloads.dart';
+import 'data/usenet/usenet.dart';
+import 'data/sources/torrents.dart' show Torrents;
+import 'data/music/music_library.dart' show MusicLibrary;
+import 'data/sources/debrid/debrid.dart' show Debrid;
+import 'data/sources/film_sources/febbox_account.dart' show FebBox;
+import 'data/playback/watch_progress.dart';
+import 'data/trackers/tracker_hub.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_displaymode/flutter_displaymode.dart';
+import 'package:window_manager/window_manager.dart';
+
+import 'core/frame_timing.dart';
+import 'core/interface_scale.dart';
+import 'core/layout.dart';
+import 'core/lean.dart';
+import 'core/nav.dart' show rootNavigatorKey;
+import 'core/logs/perf.dart';
+import 'core/theme.dart';
+import 'core/tv_theme.dart' show tvLook;
+import 'dpad/dpad_root.dart';
+import 'dpad/gamepad.dart';
+import 'dpad/input_mode_tracker.dart';
+import 'core/platform/apple_tv.dart';
+import 'core/platform/device_performance.dart';
+import 'core/platform/platform_detector.dart' show PlatformDetector, TvDetectionService;
+import 'core/platform/webos.dart';
+import 'core/platform/tizen_tv.dart';
+import 'core/platform/tv_secrets.dart';
+import 'core/platform/webos_window.dart';
+import 'screens/home/up_next.dart' show UpNext;
+import 'screens/shell/intro_screen.dart';
+import 'data/profiles/profiles.dart';
+import 'widgets/section_chrome.dart' show NetImage;
+import 'services/iptv/iptv_settings.dart';
+
+/// Phones: no status bar or navigation buttons. A swipe from the edge shows them for a moment
+/// (sticky immersive); anything that brings them back for good gets them hidden again.
+void _hideSystemBars() => SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+
+Future<void> main() async {
+  VyseBinding.ensureInitialized(); // (Flutter's own, with reduce-motion in the app's hands: core/lean.dart)
+  // An LG TV older than webOS 24 has no key service for sign-ins and keys: see the class.
+  if (LinuxTv.isTv) TvSecrets.install();
+  // Apple TV: the plugins Flutter's tool does not register there, and the rest of what an
+  // Apple TV needs first (core/platform/apple_tv.dart)
+  AppleTv.install();
+  // the profile picked last time is put in place before anything reads its data
+  await Profiles.prepare();
+  // Android TV and Google TV: known before anything is drawn, so the app opens in D-pad mode
+  // there, with the ring on its first control (an LG, a Samsung and an Apple TV likewise)
+  if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.android || LinuxTv.isTv || AppleTv.isTv)) {
+    // Upstream's lighter tier for weak boxes (a 32-bit system, or about 2 GB of memory): no glow
+    // round the focused control, focus moves at once instead of animating, smaller caches.
+    // It was in the app but never asked, so every TV got the full tier.
+    // (Both asked at once: neither needs the other's answer.)
+    await Future.wait([
+      TvDetectionService.getInstance().then((_) {}, onError: (Object _) {}),
+      DevicePerformance.getInstance().then((_) {}, onError: (Object _) {}),
+    ]);
+  }
+  // (an Apple TV says it is iOS, and has no system bars)
+  if (!kIsWeb && !AppleTv.isTv && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS)) {
+    _hideSystemBars();
+    SystemChrome.setSystemUIChangeCallback((barsShowing) async {
+      if (barsShowing) Future.delayed(const Duration(seconds: 3), _hideSystemBars);
+    });
+    AppLifecycleListener(onResume: _hideSystemBars); // registers itself for the app's lifetime
+    // 90/120 Hz screens: Android otherwise keeps Flutter apps at 60 Hz. (Not on a TV: asking
+    // for its fastest mode can switch the TV's picture mode as the app starts.)
+    if (defaultTargetPlatform == TargetPlatform.android && !PlatformDetector.isTV()) {
+      try {
+        await FlutterDisplayMode.setHighRefreshRate();
+      } catch (_) {}
+    }
+  }
+  await IptvSettings.initialize();
+  await AppSettings.initialize();
+  // Settings > Playback > Network > Encrypted DNS: with a server chosen, every HttpClient made
+  // from here on (package:http, images, WebSockets, the relays) looks names up with it
+  // (data/net.dart). Before anything else goes online, so the long-lived clients get it too.
+  EncryptedDns.start();
+  // On a TV the interface is drawn the lean way (fewer frames, less paint), unless Settings says not
+  Lean.decide();
+  await Torrents.initialize(); // iPhone and iPad: is the engine in this build (instant elsewhere)
+  unawaited(Downloads.instance.initialize()); // the saved list; nothing starts by itself
+  Addons.start();
+  Badges.start();
+  // Read together: each of these reads only its own saved data and the settings above, never
+  // what another of them reads, and the first frame waits for all of them. One after another,
+  // every keychain read (Debrid's five, FebBox's, the TMDB key's, Usenet's) was a trip to the
+  // Android side and back before the next was even asked for; now they are all asked at once
+  // (the keychain still answers them in turn) while the rest is read in the meantime.
+  await Future.wait([
+    WatchProgress.initialize(),
+    UpNext.initialize(), // Continue watching's next episodes, as last found
+    MyList.initialize(),
+    MusicLibrary.initialize(),
+    Debrid.initialize(),
+    FebBox.initialize(), // (its token, from the keychain: the FebBox source is asked with one)
+    TmdbKey.initialize(), // (your own TMDB key, from the keychain: TMDB is asked with it)
+    // Usenet: your providers and indexers (keychain), what releases did; no engine unless kept warm
+    Usenet.initialize(),
+    Account.initialize(),
+  ]);
+  PartyPresence.start();
+  Friends.start();
+  Dms.start();
+  Rooms.start();
+  Lounges.start();
+  Voice.start();
+  WatchParty.start();
+  PartyMusic.start();
+  // music and audiobooks in the media notification and on the lock screen (phones and tablets)
+  NowPlaying.start();
+  PartyLive.start();
+  unawaited(PartyAlerts.start());
+  await AccountSync.initialize([
+    SyncSource(
+      kind: 'progress',
+      snapshot: WatchProgress.syncSnapshot,
+      apply: WatchProgress.syncApply,
+      changes: WatchProgress.entries,
+      timeOf: (d) => (d['u'] as num?)?.toInt(),
+      merge: WatchProgress.syncMerge,
+    ),
+    SyncSource(
+      kind: 'mylist',
+      snapshot: MyList.syncSnapshot,
+      apply: MyList.syncApply,
+      changes: MyList.items,
+      timeOf: (d) => (d['a'] as num?)?.toInt(),
+    ),
+    SyncSource(
+      kind: 'settings',
+      snapshot: AppSettings.syncSnapshot,
+      apply: AppSettings.syncApply,
+      changes: AppSettings.anySynced,
+      remoteWinsFirst: true,
+    ),
+    SyncSource(kind: 'manga_fav', snapshot: MangaFavorites.syncSnapshot, apply: MangaFavorites.syncApply, changes: MangaFavorites.items),
+    SyncSource(
+      kind: 'manga_read',
+      snapshot: MangaHistory.syncSnapshot,
+      apply: MangaHistory.syncApply,
+      changes: MangaHistory.revision,
+      timeOf: (d) => (d['t'] as num?)?.toInt(),
+    ),
+    SyncSource(
+      kind: 'audiobooks',
+      snapshot: AudiobookPlayer.syncSnapshot,
+      apply: AudiobookPlayer.syncApply,
+      changes: AudiobookPlayer.syncRevision,
+    ),
+    ...MusicLibrary.syncSources,
+  ]);
+  // Trakt, Simkl, AniList: sign-ins on this device, and updates still waiting to go out
+  unawaited(TrackerHub.initialize());
+
+  // Full-screen backdrops are ~15 MB each at 1440p. With Flutter's default 100 MB cache, flipping
+  // in and out of the spotlight evicted and re-decoded them (and the posters) mid-animation,
+  // which measured as 200-800 ms stalls. Desktops have the memory to keep them.
+  final cache = PaintingBinding.instance.imageCache;
+  if (isDesktopNative || kIsWeb) {
+    cache.maximumSizeBytes = 768 << 20;
+    cache.maximumSize = 3000;
+    // The GPU-side texture cache is sized from the screen (~175 MB at 1440p), so the same
+    // images were being evicted from VRAM and re-uploaded on every spotlight transition.
+    if (isDesktopNative) {
+      SystemChannels.skia.invokeMethod<void>('Skia.setResourceCacheMaxBytes', 1024 << 20);
+    }
+  } else if (DevicePerformance.isReduced) {
+    // a weak box (see above): upstream's figure for them
+    cache.maximumSize = 400;
+    cache.maximumSizeBytes = 64 << 20;
+  } else if (PlatformDetector.isTV()) {
+    // TV boxes share little memory with the video decoder's 4K buffers. Upstream, which runs on
+    // them, keeps 64 to 128 MB; half of a phone's here.
+    cache.maximumSize = 500;
+    cache.maximumSizeBytes = 128 << 20;
+  } else {
+    cache.maximumSizeBytes = 256 << 20;
+  }
+
+  if (isDesktopNative) {
+    await windowManager.ensureInitialized();
+    final options = WindowOptions(
+      title: 'VyseTV',
+      size: const Size(1440, 900),
+      minimumSize: const Size(400, 640),
+      center: true,
+      backgroundColor: VyseColors.bg,
+      titleBarStyle: TitleBarStyle.hidden,
+    );
+    windowManager.waitUntilReadyToShow(options, () async {
+      await windowManager.show();
+      await windowManager.focus();
+      if (isMacNative) macFullScreen.value = await windowManager.isFullScreen();
+    });
+    if (isMacNative) windowManager.addListener(_MacFullScreenWatch());
+  }
+
+  NetImage.headersFor = MangaSites.headersFor;
+  runApp(const VyseApp());
+  // game controllers, as the remote's keys (Settings can turn them off)
+  Gamepad.instance.start();
+  // (an LG TV: the remote's Back key is asked for again once the first page is up)
+  if (WebOS.isTv) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(WebosWindow.keepBackKey()));
+  // (an Android TV: a renderer picked in Settings drew, so it stays picked)
+  confirmRendererOnceDrawn();
+  startPerfLog();
+  // (a computer: your Discord status, once the intro is over and the app is up; nothing at all on
+  // a phone or a TV)
+  Timer(const Duration(seconds: 6), DiscordPresence.startForApp);
+}
+
+class VyseApp extends StatelessWidget {
+  const VyseApp({super.key, this.home = const IntroScreen()});
+
+  /// The first page: the intro, which leads to the shell. Tests start further in.
+  final Widget home;
+
+  // InputModeTracker knows whether a remote (or the keyboard's arrows) or a pointer is in
+  // charge. Focus is only ever drawn for the first; a mouse or a finger sees no change.
+  //
+  // The theme: Material 3 from the theme picked in Settings > Appearance, or, for the default
+  // one, Material You's colours (Android 12+) or Windows' accent (DynamicColorBuilder), light or
+  // dark as set there. A TV is always dark, in TV Material 3.
+  @override
+  Widget build(BuildContext context) => InputModeTracker(
+        child: SystemColors(
+          builder: (light, dark) => ListenableBuilder(
+            listenable: Listenable.merge([AppSettings.themeId, AppSettings.themeMode, AppSettings.themeStyle]),
+            builder: (context, _) => MaterialApp(
+              title: 'VyseTV',
+              navigatorKey: rootNavigatorKey,
+              debugShowCheckedModeBanner: false,
+              theme: buildVyseTheme(brightness: Brightness.light, system: light),
+              darkTheme: buildVyseTheme(brightness: Brightness.dark, system: dark),
+              themeMode: switch (tvLook ? 'dark' : AppSettings.themeMode.value) {
+                'light' => ThemeMode.light,
+                'system' => ThemeMode.system,
+                _ => ThemeMode.dark,
+              },
+              scrollBehavior: const VyseScrollBehavior(),
+              home: home,
+              builder: (context, child) {
+                // the app's own colours follow the scheme in use: when it changes (a theme picked,
+                // light or dark, the system's colours), every page is drawn again once
+                if (VyseColors.use(Theme.of(context).colorScheme)) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) => rebuildForTheme());
+                }
+                // (a TV: Settings > Appearance > Interface > Show frame timing, over everything;
+                // Settings > Appearance > Interface size: everything, menus and sheets too)
+                return FrameTimingReadout(
+                  child: InterfaceScale(
+                    child: _TvTextSize(
+                      child: MacFullScreenScope(child: withThemeAccent(DpadRoot(onBack: () => rootNavigatorKey.currentState?.maybePop(), child: child ?? const SizedBox.shrink()))),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+}
+
+/// On an LG or a Samsung TV, text at the app's own size. Samsung's engine passes the TV's font
+/// size setting in as a text scale of up to 2.5, and the TV's interface, made for its own menus,
+/// grew past the boxes it sits in (a tester's Tizen 8 set: "History" cut to "Historv", season
+/// numbers over the Play and Save buttons). An Android TV keeps its own scale, as before.
+class _TvTextSize extends StatelessWidget {
+  const _TvTextSize({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!LinuxTv.isTv) return child;
+    return MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling), child: child);
+  }
+}
+
+/// Keeps [macFullScreen] in step with the Mac window.
+class _MacFullScreenWatch with WindowListener {
+  @override
+  void onWindowEnterFullScreen() => macFullScreen.value = true;
+
+  @override
+  void onWindowLeaveFullScreen() => macFullScreen.value = false;
+}

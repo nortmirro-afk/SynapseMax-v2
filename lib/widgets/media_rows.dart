@@ -1,0 +1,1024 @@
+import 'dart:math' as math;
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+
+import '../core/baked_gradient.dart';
+import '../core/layout.dart';
+import '../core/lean.dart';
+import '../core/nav.dart';
+import '../core/platform/platform_detector.dart' show PlatformDetector;
+import '../core/theme.dart';
+import '../core/tv_theme.dart';
+import '../data/catalog/discover.dart';
+import '../data/catalog/tmdb.dart';
+import '../dpad/dpad_reveal.dart';
+import '../dpad/dpad_traversal.dart';
+import 'common.dart';
+import 'section_chrome.dart' show NetImage;
+import 'tv.dart';
+
+const _cardRadius = 7.0;
+
+/// TV M3's room around a card in a row: 20 dp between cards, and above and below the row as much
+/// as a card grows under focus (5 % of its height each way), so the row's clip never cuts it.
+const tvRowGap = 20.0;
+double tvRowRoom(double cardHeight) => (cardHeight * .05).ceilToDouble() + 2;
+
+/// Titled horizontal shelf: small header, arrow paging on desktop, skeletons, staggered entrance.
+/// A shelf that loads nothing isn't shown at all, heading and all.
+class Shelf<T> extends StatefulWidget {
+  const Shelf({
+    super.key,
+    required this.title,
+    required this.load,
+    required this.itemWidth,
+    required this.itemHeight,
+    required this.itemBuilder,
+    this.spacing = 10,
+    this.maxItems = 20,
+    this.titleWidget,
+    this.hideOnError = false,
+  });
+
+  /// A load that fails hides the shelf too, instead of offering to try again (an addon's
+  /// catalog: one that fails is left out, as in search).
+  final bool hideOnError;
+
+  final String title;
+
+  /// Shown instead of [title] when set.
+  final Widget? titleWidget;
+  final Future<List<T>> Function() load;
+  final double itemWidth;
+  final double itemHeight;
+  final double spacing;
+  final int maxItems;
+  final Widget Function(BuildContext context, T item, int index) itemBuilder;
+
+  @override
+  State<Shelf<T>> createState() => _ShelfState<T>();
+}
+
+class _ShelfState<T> extends State<Shelf<T>> {
+  final _scroll = ScrollController();
+  late Future<List<T>> _future = widget.load();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _page(int dir) {
+    if (!_scroll.hasClients) return;
+    final p = _scroll.position;
+    final target = (p.pixels + dir * p.viewportDimension * .8).clamp(0.0, p.maxScrollExtent);
+    _scroll.animateTo(target, duration: const Duration(milliseconds: 600), curve: Curves.easeOutCubic);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<T>>(
+    future: _future,
+    builder: (context, snap) {
+      // nothing came back: no empty row (nor a failed one, where it asks)
+      if ((snap.data?.isEmpty ?? false) || (snap.hasError && widget.hideOnError)) return const SizedBox.shrink();
+      return _row(context, snap);
+    },
+  );
+
+  Widget _row(BuildContext context, AsyncSnapshot<List<T>> snap) {
+    final inset = Layout.inset(context);
+    final phone = Layout.isPhone(context);
+    final tv = tvLook;
+    final room = tv ? tvRowRoom(widget.itemHeight) : 4.0;
+
+    // D-pad: the row and its heading come into view together, and the row is a rail (focus
+    // moves along it, and comes back to where it was).
+    return DpadRevealBlock(
+      child: Padding(
+      padding: EdgeInsets.only(bottom: phone ? 22 : (tv ? 18 : 30)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ShelfHeader(title: widget.title, titleWidget: widget.titleWidget, onPrev: phone ? null : () => _page(-1), onNext: phone ? null : () => _page(1)),
+          SizedBox(
+            // vertical room so the hover outline (on a TV: the focused card, grown) isn't clipped
+            height: widget.itemHeight + room * 2,
+            child: Builder(
+              builder: (context) {
+                if (snap.hasError) {
+                  return _RowError(
+                    onRetry: () => setState(() {
+                      _future = widget.load();
+                    }),
+                  );
+                }
+                final data = snap.data;
+                final count = data == null ? 10 : math.min(data.length, widget.maxItems);
+                return ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context).copyWith(
+                    dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.trackpad, PointerDeviceKind.stylus},
+                  ),
+                  child: DpadRail(
+                    child: ListView.separated(
+                    controller: _scroll,
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.fromLTRB(inset, room, phone ? 16 : 40, room),
+                    itemCount: count,
+                    separatorBuilder: (_, _) => SizedBox(width: tv ? tvRowGap : widget.spacing),
+                    itemBuilder: (context, i) => SizedBox(
+                      width: widget.itemWidth,
+                      child: data == null
+                          ? Shimmer(
+                              child: SkeletonBox(width: widget.itemWidth, height: widget.itemHeight, radius: _cardRadius),
+                            )
+                          : FadeSlideIn(
+                              delay: Duration(milliseconds: 35 * math.min(i, 10)),
+                              offset: 10,
+                              child: widget.itemBuilder(context, data[i], i),
+                            ),
+                    ),
+                  ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+      ),
+    );
+  }
+}
+
+class ShelfHeader extends StatelessWidget {
+  const ShelfHeader({super.key, required this.title, this.titleWidget, this.onPrev, this.onNext});
+  final String title;
+  final Widget? titleWidget;
+  final VoidCallback? onPrev;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = Layout.isPhone(context);
+    if (tvLook) {
+      return Padding(
+        padding: EdgeInsets.only(left: Layout.inset(context), right: 40, bottom: 2),
+        child: DefaultTextStyle.merge(
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+          child: titleWidget ?? Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      );
+    }
+    return Padding(
+      padding: EdgeInsets.only(left: Layout.inset(context), right: phone ? 16 : 40, bottom: 8),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 15,
+            margin: const EdgeInsets.only(right: 9),
+            decoration: BoxDecoration(color: VyseColors.accent, borderRadius: BorderRadius.circular(2)),
+          ),
+          Expanded(
+            child: DefaultTextStyle.merge(
+              style: TextStyle(fontSize: phone ? 15 : 16, fontWeight: FontWeight.w700, letterSpacing: -.2),
+              child: titleWidget ?? Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+          if (onPrev != null) _Chevron(icon: Icons.chevron_left_rounded, onTap: onPrev!),
+          if (onNext != null) ...[const SizedBox(width: 4), _Chevron(icon: Icons.chevron_right_rounded, onTap: onNext!)],
+        ],
+      ),
+    );
+  }
+}
+
+class _Chevron extends StatelessWidget {
+  const _Chevron({required this.icon, required this.onTap});
+  final IconData icon;
+  final VoidCallback onTap;
+
+  // Paging arrows are for a mouse. A D-pad pages a row by moving along it, so it passes these
+  // over: two fewer stops above every row.
+  @override
+  Widget build(BuildContext context) => Pressable(
+    onTap: onTap,
+    focusable: false,
+    builder: (context, hovered, pressed) => AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
+      width: 26,
+      height: 26,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(6),
+        color: hovered ? VyseColors.ink.withValues(alpha: .1) : Colors.transparent,
+      ),
+      child: Icon(icon, size: 18, color: hovered ? VyseColors.text : Color.lerp(VyseColors.textDim, VyseColors.textFaint, .5)),
+    ),
+  );
+}
+
+class _RowError extends StatelessWidget {
+  const _RowError({required this.onRetry});
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(left: Layout.inset(context)),
+    child: Row(
+      children: [
+        Icon(Icons.wifi_off_rounded, size: 18, color: VyseColors.textFaint),
+        const SizedBox(width: 10),
+        Text("Couldn't load this row.", style: TextStyle(color: VyseColors.textDim, fontSize: 13)),
+        const SizedBox(width: 8),
+        TextButton(onPressed: onRetry, child: const Text('Retry')),
+      ],
+    ),
+  );
+}
+
+// ───────────────────────── Card shell ─────────────────────────
+
+/// Crisp white outline on hover, image brightens a touch. No zoom, no glow.
+class OutlineCard extends StatelessWidget {
+  const OutlineCard({super.key, required this.label, required this.builder, this.radius = _cardRadius, this.onTap, this.onLongPress, this.below});
+  final String label;
+  final double radius;
+  final Widget Function(bool hovered) builder;
+  final VoidCallback? onTap;
+
+  /// What holding OK (or the Menu key) does on this card: its menu, or its remove.
+  final VoidCallback? onLongPress;
+
+  /// Under the card, outside its outline but part of what is pressed: a poster's name.
+  final Widget? below;
+
+  @override
+  Widget build(BuildContext context) => tvLook
+      ? Semantics(
+          label: label,
+          child: Pressable(
+            onTap: onTap ?? () => comingSoon(context, label),
+            onLongPress: onLongPress,
+            focusScale: TvTheme.maybeOf(context)?.cardScale ?? 1.1,
+            focusGlow: false,
+            // lit (a pointer on it, or focus on a button inside it): a white outline, as in the
+            // desktop look; with focus on the card itself TV M3's border covers it
+            // (the ring goes round the card, not the name under it)
+            focusInset: below == null ? EdgeInsets.zero : const EdgeInsets.only(bottom: CardName.height),
+            builder: (context, lit, _) {
+              final card = AnimatedContainer(
+                duration: TvTheme.colourChange,
+                foregroundDecoration: BoxDecoration(
+                  borderRadius: TvCard.radius,
+                  border: Border.all(color: lit ? Colors.white : Colors.transparent, width: 2),
+                ),
+                child: ClipRRect(
+                  borderRadius: TvCard.radius,
+                  child: ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHigh, child: builder(lit)),
+                ),
+              );
+              return below == null ? card : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(child: card), below!]);
+            },
+          ),
+        )
+      : Pressable(
+    onTap: onTap ?? () => comingSoon(context, label),
+    onLongPress: onLongPress,
+    focusScale: 1.03,
+    // the ring goes round the card, not the name under it
+    focusInset: below == null ? EdgeInsets.zero : const EdgeInsets.only(bottom: CardName.height),
+    builder: (context, hovered, pressed) {
+      final card = AnimatedScale(
+        scale: pressed ? .98 : 1,
+        duration: const Duration(milliseconds: 120),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          foregroundDecoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: hovered ? Colors.white : VyseColors.ink.withValues(alpha: .05), width: hovered ? 2 : 1),
+          ),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(radius), color: VyseColors.surface),
+          clipBehavior: Clip.antiAlias,
+          child: builder(hovered),
+        ),
+      );
+      return below == null ? card : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(child: card), below!]);
+    },
+  );
+}
+
+/// How wide to decode a picture drawn [shown] logical pixels wide: its real pixels, a step up
+/// ([NetImage.decodeWidthFor]). Only the width is given, so the picture keeps its shape. An
+/// addon's posters and backgrounds come at whatever size it serves them (a 1080p background is
+/// 8 MB once decoded): decoded as they are, five addons' rows held 311 MB of pictures on a TV.
+int? decodeWidth(BuildContext context, double shown) => NetImage.decodeWidthFor(context, shown);
+
+/// [url] filling its box, decoded at the size it is drawn ([decodeWidth]), [dim] of black over
+/// it (0 to 1).
+Widget _image(String? url, {Alignment alignment = Alignment.center, double dim = 0}) {
+  // (what a see-through black box over the picture comes to, painted with the picture itself)
+  final veil = dim > 0 ? Colors.black.withValues(alpha: dim) : null;
+  Color under(Color c) => veil == null ? c : Color.alphaBlend(veil, c);
+  final surface = under(VyseColors.surface);
+  return url == null
+      ? ColoredBox(
+          color: surface,
+          child: Center(child: Icon(Icons.image_not_supported_outlined, color: under(VyseColors.textFaint), size: 20)),
+        )
+      : LayoutBuilder(builder: (context, c) {
+          final width = NetImage.note(url, decodeWidth(context, coverWidth(c)));
+          return CachedNetworkImage(
+            imageUrl: url,
+            fit: BoxFit.cover,
+            alignment: alignment,
+            memCacheWidth: width,
+            color: veil,
+            colorBlendMode: BlendMode.srcATop,
+            fadeInDuration: const Duration(milliseconds: 300),
+            // another copy of the picture while this one loads, if one is in memory (a Hero flight)
+            placeholder: (_, _) {
+              final copy = NetImage.decodedCopy(url, except: width);
+              return copy == null
+                  ? ColoredBox(color: surface)
+                  : Image(image: copy, fit: BoxFit.cover, alignment: alignment, color: veil, colorBlendMode: BlendMode.srcATop);
+            },
+            errorWidget: (_, _, _) => ColoredBox(color: surface),
+          );
+        });
+}
+
+/// The width a picture is drawn at to fill (cover) a box of [c]: the box's, or for a picture as
+/// wide as [aspect] (width over height), what fills the box's height.
+double coverWidth(BoxConstraints c, [double aspect = 0]) =>
+    math.max(c.maxWidth, c.maxHeight.isFinite ? c.maxHeight * aspect : 0);
+
+/// A card's picture: on a TV a touch darker (8% black) until the card is focused, painted with
+/// the picture itself ([_dimmedImage]); elsewhere as it was, the picture with [_dimmer] laid
+/// over it.
+Widget _cardImage(String? url, bool hovered, {Alignment alignment = Alignment.center}) =>
+    _dimInPicture ? _dimmedImage(url, hovered, alignment: alignment) : _image(url, alignment: alignment);
+
+/// On a TV a card's dim is part of the picture's own draw (a colour filter), not a see-through
+/// box over the card: that box was one more blended fill over every card on screen, for every
+/// frame drawn (a third of the screen with Home's rows up). The same look, give or take one
+/// level of 255 where the two round differently; elsewhere the box stays, so a mouse or a
+/// finger sees the very same pixels as before.
+bool get _dimInPicture => PlatformDetector.isTV();
+
+Widget _dimmedImage(String? url, bool hovered, {Alignment alignment = Alignment.center}) => TweenAnimationBuilder<double>(
+  tween: Tween(end: hovered ? 0 : .08),
+  duration: const Duration(milliseconds: 180),
+  builder: (context, dim, _) => _image(url, alignment: alignment, dim: dim),
+);
+
+/// The dim over a card's picture where it is not part of the picture ([_dimInPicture]).
+Widget _dimmer(bool hovered) => _dimInPicture
+    ? const SizedBox.shrink()
+    : IgnorePointer(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          color: Colors.black.withValues(alpha: hovered ? 0 : .08),
+        ),
+      );
+
+// ───────────────────────── Cards ─────────────────────────
+
+class PosterCard extends StatelessWidget {
+  const PosterCard({super.key, required this.media, required this.heroTag, this.named = false, this.rank, this.badge, this.detail});
+  final Media media;
+
+  /// Unique per row, so the poster can fly into the details page.
+  final String heroTag;
+
+  /// The title's name and year under the poster (Settings > Appearance > Home), in the last
+  /// [CardName.height] of the card's height.
+  final bool named;
+
+  /// Its place in a top 10, on a tag in the corner.
+  final int? rank;
+
+  /// In the top right corner: a Franchise row's "Viewing" or watched tick.
+  final Widget? badge;
+
+  /// The line under the name when [named] (the year, or the kind, when null); on a TV, under the
+  /// title (none when null).
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) => tvLook
+      // a TV: the TV look's card, the title written under it (whatever [named] says)
+      ? TvCard(
+          title: media.title,
+          subtitle: detail,
+          onTap: () => openDetails(context, media, heroTag: heroTag),
+          image: Stack(fit: StackFit.expand, children: [
+            Hero(tag: heroTag, child: _image(media.poster())),
+            if (rank != null) Positioned(top: 7, left: 7, child: RankTag(rank: rank!)),
+            if (badge != null) Positioned(top: 7, right: 7, child: badge!),
+          ]),
+        )
+      : OutlineCard(
+    label: media.title,
+    onTap: () => openDetails(context, media, heroTag: heroTag),
+    below: named ? CardName(title: media.title, detail: detail ?? media.year ?? media.kind) : null,
+    builder: (hovered) => Stack(
+      fit: StackFit.expand,
+      children: [
+        Hero(tag: heroTag, child: _cardImage(media.poster(), hovered)),
+        _dimmer(hovered),
+        if (rank != null) Positioned(top: 7, left: 7, child: RankTag(rank: rank!)),
+        if (badge != null) Positioned(top: 7, right: 7, child: badge!),
+      ],
+    ),
+  );
+}
+
+/// A title's name and a quieter line under it, beneath a card ([PosterCard.named]).
+class CardName extends StatelessWidget {
+  const CardName({super.key, required this.title, this.detail});
+  final String title;
+  final String? detail;
+
+  /// What it adds under the card.
+  static const height = 38.0;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: height,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(2, 7, 2, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, height: 1.2, fontWeight: FontWeight.w600)),
+          if (detail != null && detail!.isNotEmpty)
+            Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, height: 1.2, color: VyseColors.textFaint)),
+        ],
+      ),
+    ),
+  );
+}
+
+/// A top 10's place, on the accent colour: a poster's corner in a top 10 row.
+class RankTag extends StatelessWidget {
+  const RankTag({super.key, required this.rank});
+  final int rank;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    decoration: BoxDecoration(color: VyseColors.accent, borderRadius: BorderRadius.circular(4)),
+    child: Text('$rank', style: const TextStyle(fontSize: 12, height: 1.2, fontWeight: FontWeight.w900, color: Colors.black)),
+  );
+}
+
+/// Backdrop with the title's logo art; on hover the logo gives way to title + details.
+class LandscapeCard extends StatefulWidget {
+  const LandscapeCard({super.key, required this.media, this.logo = true, this.standIns = false});
+  final Media media;
+
+  /// The title's logo art on the card at rest; false: its name, in plain text (Settings >
+  /// Appearance > Home).
+  final bool logo;
+
+  /// A title with no logo art shows its name instead, and one with no backdrop its poster (an
+  /// addon's title, say): for the looks chosen in Settings > Appearance > Home.
+  final bool standIns;
+
+  @override
+  State<LandscapeCard> createState() => _LandscapeCardState();
+}
+
+class _LandscapeCardState extends State<LandscapeCard> {
+  // (not on a TV, where the title is written under the card: one picture less per card)
+  late final _logo = tvLook ? Future<String?>.value() : HomeFeed.instance.logo(widget.media);
+
+  /// The logo art was looked for and there is none ([LandscapeCard.standIns]).
+  bool _noLogo = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.logo && widget.standIns) {
+      void none() {
+        if (mounted) setState(() => _noLogo = true);
+      }
+
+      _logo.then((url) {
+        if (url == null) none();
+      }, onError: (Object _) => none()).ignore();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.media;
+    // its name at rest, on the shade the details have on hover
+    final named = !widget.logo || _noLogo;
+    final art = m.backdrop('w780') ?? (widget.standIns ? m.poster() : null);
+    if (tvLook) {
+      return TvCard(
+        title: m.title,
+        subtitle: [m.year ?? '', m.kind, '★ ${m.rating.toStringAsFixed(1)}'].where((s) => s.isNotEmpty).join('  ·  '),
+        onTap: () => openDetails(context, m),
+        image: _image(art, alignment: m.backdropPath == null ? const Alignment(0, -.4) : Alignment.center),
+      );
+    }
+    return OutlineCard(
+      label: m.title,
+      onTap: () => openDetails(context, m),
+      builder: (hovered) => Stack(
+        fit: StackFit.expand,
+        children: [
+          _cardImage(art, hovered, alignment: m.backdropPath == null ? const Alignment(0, -.4) : Alignment.center),
+          _dimmer(hovered),
+          AnimatedOpacity(
+            opacity: hovered || named ? 1 : 0,
+            duration: const Duration(milliseconds: 200),
+            // (on a TV from a strip of itself, core/baked_gradient.dart)
+            child: const GradientBox(
+              gradient: LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.center,
+                colors: [Color(0xE6000000), Color(0x00000000)],
+              ),
+            ),
+          ),
+          // its name (resting state, when it has no logo art or the name was chosen)
+          if (named)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 10,
+              child: AnimatedOpacity(
+                opacity: hovered ? 0 : 1,
+                duration: const Duration(milliseconds: 200),
+                child: Text(
+                  m.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, height: 1.15, letterSpacing: -.1),
+                ),
+              ),
+            )
+          else
+          // logo art (resting state)
+          Positioned(
+            left: 12,
+            bottom: 10,
+            child: AnimatedOpacity(
+              opacity: hovered ? 0 : 1,
+              duration: const Duration(milliseconds: 200),
+              child: FutureBuilder<String?>(
+                future: _logo,
+                builder: (context, snap) => snap.data == null
+                    ? const SizedBox.shrink()
+                    : LayoutBuilder(
+                        builder: (context, _) {
+                          return ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 130, maxHeight: 46),
+                            // (never drawn wider than its box: decoded at most that wide)
+                            child: CachedNetworkImage(
+                              imageUrl: snap.data!,
+                              fit: BoxFit.contain,
+                              alignment: Alignment.bottomLeft,
+                              memCacheWidth: decodeWidth(context, 130),
+                              fadeInDuration: const Duration(milliseconds: 300),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ),
+          ),
+          // title + details (hover state)
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 10,
+            child: AnimatedOpacity(
+              opacity: hovered ? 1 : 0,
+              duration: const Duration(milliseconds: 200),
+              child: AnimatedSlide(
+                offset: Offset(0, hovered ? 0 : .3),
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      m.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      [m.year ?? '', m.kind, '★ ${m.rating.toStringAsFixed(1)}'].where((s) => s.isNotEmpty).join('  ·  '),
+                      style: TextStyle(fontSize: 10.5, color: VyseColors.textDim),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Chart card: backdrop, TOP 10 tag, big outlined rank numeral and the title beside it.
+class Top10Card extends StatelessWidget {
+  const Top10Card({super.key, required this.media, required this.rank});
+  final Media media;
+  final int rank;
+
+  @override
+  Widget build(BuildContext context) => OutlineCard(
+    label: media.title,
+    onTap: () => openDetails(context, media),
+    builder: (hovered) => Stack(
+      fit: StackFit.expand,
+      children: [
+        _image(media.backdrop('w780')),
+        // (on a TV from a picture of itself, the card's size: core/baked_gradient.dart)
+        const GradientBox(
+          gradient: LinearGradient(
+            begin: Alignment.bottomLeft,
+            end: Alignment.topRight,
+            colors: [Color(0xF0000000), Color(0x55000000), Color(0x00000000)],
+            stops: [0, .45, .8],
+          ),
+        ),
+        Positioned(
+          top: 8,
+          left: 8,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            decoration: BoxDecoration(color: VyseColors.accent, borderRadius: BorderRadius.circular(3)),
+            child: Text(
+              'TOP 10',
+              style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w900, color: VyseColors.onAccent, letterSpacing: .3),
+            ),
+          ),
+        ),
+        Positioned(
+          left: 10,
+          right: 10,
+          bottom: 6,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '$rank',
+                style: TextStyle(
+                  fontSize: 50,
+                  height: 1,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -2,
+                  foreground: Paint()
+                    ..style = PaintingStyle.stroke
+                    ..strokeWidth = 2
+                    ..color = Colors.white,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 5),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        media.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                      ),
+                      Text(media.year ?? '', style: TextStyle(fontSize: 10, color: VyseColors.textDim)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class PlatformTile extends StatelessWidget {
+  const PlatformTile({super.key, required this.provider});
+  final WatchProvider provider;
+
+  @override
+  Widget build(BuildContext context) => OutlineCard(
+    label: provider.name,
+    radius: 10,
+    onTap: () => openDiscover(
+      context,
+      title: provider.name,
+      subtitle: 'Streaming now in the US',
+      query: DiscoverQuery(providers: {provider.id}),
+    ),
+    builder: (hovered) => ColoredBox(
+      color: hovered ? VyseColors.surfaceHi : VyseColors.bg,
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final logo = (c.maxHeight * .48).clamp(36.0, 58.0);
+          return Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedScale(
+                scale: hovered ? 1.08 : 1,
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                child: provider.logo == null
+                    ? SizedBox.square(
+                        dimension: logo,
+                        child: Icon(Icons.live_tv_rounded, color: VyseColors.textFaint),
+                      )
+                    : ClipRRect(
+                        borderRadius: BorderRadius.circular(logo * .24),
+                        child: CachedNetworkImage(imageUrl: provider.logo!, width: logo, height: logo, fit: BoxFit.cover, memCacheWidth: decodeWidth(context, logo)),
+                      ),
+              ),
+              const SizedBox(height: 9),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text(
+                  provider.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: hovered ? VyseColors.text : VyseColors.textDim),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
+// ───────────────────────── Genres ─────────────────────────
+
+/// "Pick a genre" grid: each tile fans three posters that spread on hover.
+class GenreGrid extends StatelessWidget {
+  const GenreGrid({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final genres = homeGenres.take(FanGrid.columns(context) * 2).toList();
+    return FanGrid(
+      title: 'Explore genres',
+      tiles: [
+        for (final g in genres)
+          FanTile(
+            label: g.name,
+            load: () => HomeFeed.instance.genre(g.id),
+            onTap: () => openDiscover(
+              context,
+              title: g.name,
+              query: DiscoverQuery(genres: {DiscoverGenre.byName(g.name)?.name ?? g.name}),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Fan tiles under a heading, four to a row on desktop (three on tablets, two on phones): the
+/// genres, or a metadata addon's catalogs (its collections).
+class FanGrid extends StatelessWidget {
+  const FanGrid({super.key, required this.title, required this.tiles});
+  final String title;
+  final List<Widget> tiles;
+
+  static int columns(BuildContext context) => switch (Layout.of(context)) {
+    FormFactor.phone => 2,
+    FormFactor.tablet => 3,
+    FormFactor.desktop => 4,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final ff = Layout.of(context);
+    final inset = Layout.inset(context);
+    final cols = columns(context);
+    final gap = tvLook ? tvRowGap : 12.0;
+
+    return DpadRevealBlock(
+      child: Padding(
+      padding: EdgeInsets.only(bottom: ff == FormFactor.phone ? 22 : 30),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ShelfHeader(title: title),
+          Padding(
+            padding: EdgeInsets.fromLTRB(inset, tvLook ? 12 : 4, ff == FormFactor.phone ? 16 : 40, 0),
+            child: LayoutBuilder(
+              builder: (context, c) {
+                final w = (c.maxWidth - gap * (cols - 1)) / cols;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (var i = 0; i < tiles.length; i++)
+                      SizedBox(
+                        width: w,
+                        height: (w * .52).clamp(110.0, 170.0),
+                        child: FadeSlideIn(
+                          delay: Duration(milliseconds: 40 * math.min(i, 12)),
+                          offset: 10,
+                          child: tiles[i],
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+      ),
+    );
+  }
+}
+
+/// A tile that fans three posters out over its name and spreads them on hover: a genre, or a
+/// collection (one of a metadata addon's catalogs).
+class FanTile extends StatefulWidget {
+  const FanTile({super.key, required this.label, required this.load, required this.onTap});
+  final String label;
+
+  /// The titles whose posters it fans (the first three with one).
+  final Future<List<Media>> Function() load;
+  final VoidCallback onTap;
+
+  @override
+  State<FanTile> createState() => _FanTileState();
+}
+
+class _FanTileState extends State<FanTile> {
+  late final _posters = widget.load();
+
+  @override
+  Widget build(BuildContext context) => OutlineCard(
+    label: widget.label,
+    radius: 10,
+    onTap: widget.onTap,
+    builder: (hovered) => ColoredBox(
+      color: VyseColors.bg,
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final ph = c.maxHeight * .62;
+          final pw = ph / 1.5;
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: FutureBuilder<List<Media>>(
+                  future: _posters,
+                  builder: (context, snap) {
+                    final posters = (snap.data ?? const <Media>[]).where((m) => m.posterPath != null).take(3).toList();
+                    return Align(
+                      alignment: const Alignment(0, -.45),
+                      child: SizedBox(
+                        width: pw,
+                        height: ph,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            for (var i = posters.length - 1; i >= 0; i--)
+                              AnimatedSlide(
+                                duration: const Duration(milliseconds: 340),
+                                curve: Curves.easeOutBack,
+                                offset: Offset((i - 1) * (hovered ? .62 : .42), 0),
+                                child: AnimatedRotation(
+                                  duration: const Duration(milliseconds: 340),
+                                  curve: Curves.easeOutBack,
+                                  turns: (i - 1) * (hovered ? .03 : .018),
+                                  child: Container(
+                                    width: pw,
+                                    height: ph,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(5),
+                                      // (none where the interface is lean: a blur per poster)
+                                      boxShadow: Lean.on
+                                          ? null
+                                          : [
+                                              BoxShadow(color: Colors.black.withValues(alpha: .6), blurRadius: 10, offset: const Offset(0, 4)),
+                                            ],
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: CachedNetworkImage(imageUrl: posters[i].poster('w185')!, fit: BoxFit.cover, memCacheWidth: decodeWidth(context, pw)),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 10,
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: hovered ? VyseColors.text : VyseColors.textDim),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
+// ───────────────────────── Studios & networks ─────────────────────────
+
+/// TMDB studio/network logos are drawn for light backgrounds, so they sit on a soft light tile.
+class StudioLogo extends StatelessWidget {
+  const StudioLogo({super.key, required this.url, this.height = 56});
+  final String url;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: height,
+    padding: EdgeInsets.symmetric(horizontal: height * .32, vertical: height * .2),
+    decoration: BoxDecoration(
+      color: const Color(0xFFEDEEF3),
+      borderRadius: BorderRadius.circular(height * .22),
+      boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .35), blurRadius: 18, offset: const Offset(0, 8))],
+    ),
+    // (drawn by its height, its width following: decoded that tall)
+    child: CachedNetworkImage(imageUrl: url, fit: BoxFit.contain, memCacheHeight: decodeWidth(context, height * .6), fadeInDuration: const Duration(milliseconds: 250)),
+  );
+}
+
+class StudioTile extends StatelessWidget {
+  const StudioTile({super.key, required this.studio});
+  final Studio studio;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        child: OutlineCard(
+          label: studio.name,
+          radius: 12,
+          onTap: () => openStudio(context, studio),
+          builder: (hovered) => AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            color: studio.logo == null
+                ? (hovered ? VyseColors.surfaceHi : VyseColors.bg)
+                : (hovered ? Colors.white : const Color(0xFFE6E8EF)),
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+            alignment: Alignment.center,
+            child: studio.logo == null
+                ? Text(
+                    studio.name,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: VyseColors.textDim),
+                  )
+                : AnimatedScale(
+                    scale: hovered ? 1.06 : 1,
+                    duration: const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic,
+                    // (never drawn wider than its box: decoded at most that wide)
+                    child: LayoutBuilder(
+                      builder: (context, c) => CachedNetworkImage(imageUrl: studio.logo!, fit: BoxFit.contain, memCacheWidth: decodeWidth(context, c.maxWidth)),
+                    ),
+                  ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 7),
+      Text(
+        studio.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+      ),
+      Text([studio.kind, ?studio.country].join(' · '), maxLines: 1, style: TextStyle(fontSize: 11, color: VyseColors.textFaint)),
+    ],
+  );
+}
