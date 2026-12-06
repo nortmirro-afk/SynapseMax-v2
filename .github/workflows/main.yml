@@ -3,6 +3,9 @@ name: Import VyseTV into SynapseMax V3
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: write
@@ -18,12 +21,24 @@ jobs:
       - name: Download VyseTV source
         run: |
           git clone --depth 1 https://gitlab.com/ayman707-ux/vysetv.git /tmp/vysetv
-          rsync -a --exclude='.git/' --exclude='.github/' /tmp/vysetv/ ./
+
+      - name: Import source files
+        run: |
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            /tmp/vysetv/ ./
 
       - name: Commit imported source
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add -A
-          git commit -m "Import VyseTV foundation for SynapseMax V3"
-          git push
+
+          if git diff --cached --quiet; then
+            echo "No new files to import."
+          else
+            git commit -m "Import VyseTV foundation for SynapseMax V3"
+            git push
+          fi
