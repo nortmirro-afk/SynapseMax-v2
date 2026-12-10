@@ -150,8 +150,8 @@ ColorScheme synapseScheme(Color accent, Brightness brightness) {
     onPrimary: accent.computeLuminance() > .3 ? Colors.black : Colors.white,
     primaryContainer: tone.primaryContainer,
     onPrimaryContainer: tone.onPrimaryContainer,
-    secondaryContainer: Color.alphaBlend(accent.withValues(alpha: .18), navyScheme.surfaceContainer),
-    onSecondaryContainer: navyScheme.onSurface,
+    secondaryContainer: Color.alphaBlend(accent.withValues(alpha: .18), graphiteScheme.surfaceContainer),
+    onSecondaryContainer: graphiteScheme.onSurface,
     inversePrimary: tone.inversePrimary,
   );
 }
@@ -365,7 +365,7 @@ ColorScheme monoScheme(Brightness brightness) => brightness == Brightness.dark
 ThemeData _tvTheme() {
   final picked = AppSettings.theme;
   // (VyseTV's own style: the navy and the theme's accent, here too)
-  final scheme = AppSettings.solidStyle ? tvColorScheme(seed: picked.id == 'vyse' ? null : picked.color) : glowScheme(picked.color, Brightness.dark);
+  final scheme = AppSettings.solidStyle ? tvColorScheme(seed: picked.id == 'vyse' ? null : picked.color) : synapseScheme(picked.color, Brightness.dark);
   final base = ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
