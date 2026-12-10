@@ -173,6 +173,9 @@ abstract final class Bed {
 
     SharedPreferences.setMockInitialValues(returning ? _savedState() : {});
     await AppSettings.initialize();
+    // Navigation tests exercise every section; keep the test bed independent of the
+    // product's focused first-run navbar defaults.
+    AppSettings.navOff.value = '';
     await WatchProgress.initialize();
     await MyList.initialize();
 
