@@ -57,6 +57,7 @@ import 'core/platform/tizen_tv.dart';
 import 'core/platform/tv_secrets.dart';
 import 'core/platform/webos_window.dart';
 import 'screens/home/up_next.dart' show UpNext;
+import 'screens/shell/shell.dart';
 import 'data/profiles/profiles.dart';
 import 'widgets/section_chrome.dart' show NetImage;
 import 'services/iptv/iptv_settings.dart';
