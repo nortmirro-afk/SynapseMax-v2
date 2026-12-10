@@ -111,11 +111,11 @@ abstract final class NavLayout {
     AppSettings.navOff.set(off.join(','));
   }
 
-  static bool get isDefault => AppSettings.navOrder.value.isEmpty && AppSettings.navOff.value.isEmpty;
+  static bool get isDefault => AppSettings.navOrder.value.isEmpty && AppSettings.navOff.value == AppSettings.defaultNavOff;
 
-  /// The default order, everything showing.
+  /// The default order, with non-core sections tucked away but still available above.
   static void reset() {
     AppSettings.navOrder.set('');
-    AppSettings.navOff.set('');
+    AppSettings.navOff.set(AppSettings.defaultNavOff);
   }
 }
