@@ -1,10 +1,6 @@
-// Changing profile while VyseTV runs (the user, 2026-12-04: "why do we need an app restart? can
-// we make it not restart and smooth"). What plays stops, syncing pauses, the profile's data is
-// put in place (data/profiles/profiles.dart), every part of the app that keeps its data in
-// memory reads it again, and the account it is signed in with takes over. The pages are then
-// built afresh by the caller (Home, for the new profile).
+// Switches the active on-device profile without restarting the app.
 
-import 'dart:async';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../../data/app_settings.dart';
 import '../../data/audiobooks/audiobook_player.dart';
@@ -20,22 +16,18 @@ import '../../data/trackers/tracker_hub.dart';
 import '../home/up_next.dart';
 import '../player/player_page.dart' show MiniPlayer;
 
-/// Puts profile [id]'s data in place while the app runs. Nothing of one profile reaches the
-/// other's account or lists on the way.
+/// Puts profile [id]'s local data in place while the app is running.
 Future<void> switchProfile(String id) async {
   if (id == Profiles.active.value) return;
-  // Stop local playback before switching the on-device profile.
+
   MiniPlayer.close();
   await Future.wait([
     MusicPlayer.stopIfAny().catchError((Object _) {}),
     AudiobookPlayer.stopIfAny().catchError((Object _) {}),
   ]);
+
   try {
     await Profiles.swapTo(id);
-    // the account first: a setting read in below that goes to the account (the name, the
-    // avatar) goes to this profile's own
-    try {
-      // There is no app account in the standalone build.
     AppSettings.reload();
     await Future.wait([
       WatchProgress.reload(),
@@ -49,5 +41,8 @@ Future<void> switchProfile(String id) async {
       TrackerHub.reload(),
     ].map((f) => f.catchError((Object _) {})));
     MangaHistory.reload();
+  } catch (e) {
+    debugPrint('Profiles: local profile switch failed: $e');
+    rethrow;
   }
 }
