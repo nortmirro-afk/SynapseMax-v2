@@ -949,7 +949,6 @@ class _SideRailState extends State<SideRail> {
           final itemH = (c.maxHeight < 620) ? 46.0 : 60.0;
           return Column(children: [
             SizedBox(height: top + (isDesktopNative ? 0 : 18)),
-            _RailBrand(open: _open),
             // (on a TV the y's tail hangs into this gap: it needs it all)
             SizedBox(height: tvLook ? 26 : (c.maxHeight < 620 ? 20 : 44)),
             Expanded(
@@ -1001,7 +1000,6 @@ class _SideRailState extends State<SideRail> {
           final itemH = (c.maxHeight < 620) ? 46.0 : 60.0;
           return Column(children: [
             SizedBox(height: top + (isDesktopNative ? 0 : 18)),
-            _RailBrand(open: _open),
             SizedBox(height: c.maxHeight < 620 ? 20 : 44),
             Expanded(
               child: SingleChildScrollView(
@@ -1049,29 +1047,6 @@ class _SideRailState extends State<SideRail> {
       ),
     );
   }
-}
-
-class _RailBrand extends StatelessWidget {
-  const _RailBrand({required this.open});
-  final bool open;
-
-  /// The circle's size: TV M3's drawer header is smaller than the desktop rail's.
-  static double get _mark => tvLook ? 28 : 34;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        height: 44,
-        child: Row(children: [
-          SizedBox(width: Layout.railCollapsed, child: Center(child: VyseMark(size: _mark))),
-          Expanded(
-            child: AnimatedOpacity(
-              opacity: open ? 1 : 0,
-              duration: const Duration(milliseconds: 200),
-              child: const VyseWordmark(fontSize: 24),
-            ),
-          ),
-        ]),
-      );
 }
 
 class _RailItem extends StatelessWidget {

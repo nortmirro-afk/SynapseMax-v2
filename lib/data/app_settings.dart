@@ -81,7 +81,10 @@ class AppSettings {
   /// The navbar: section ids in your order ('' = the default order) and the ones you hid, both
   /// comma-separated. Read and written through NavLayout (core/nav_sections.dart).
   static final navOrder = Setting<String>('look.navOrder', '');
-  static final navOff = Setting<String>('look.navOff', '');
+  // Keep the first release focused on films, series and anime. The other sections remain
+  // available in Settings → Appearance → Navigation; only their initial visibility changes.
+  static const defaultNavOff = 'party,manga,music,audiobooks,live';
+  static final navOff = Setting<String>('look.navOff', defaultNavOff);
 
   /// Home (Settings > Appearance > Home). Read through HomeLook (screens/home/home_look.dart).
   /// The cards of its rows: 'classic', 'posters', 'backdrops' or 'mixed'; and their size:

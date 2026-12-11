@@ -824,11 +824,51 @@ class AddonStream {
   /// "Multi" when it says so.
   List<String> get languages => <String>{
     for (final m in _flags.allMatches(text)) ?_flagLanguage(m[0]!),
+    for (final entry in _languagePatterns.entries)
+      if (entry.value.hasMatch(_t)) entry.key,
     for (final b in Badges.languages(badges)) b.name,
     if (_has(r'\bmulti\b|dual ?audio')) 'Multi',
   }.toList();
 
   static final _flags = RegExp(r'[\u{1F1E6}-\u{1F1FF}]{2}', unicode: true);
+
+  // Addons often put language only in the release name or filename, not in structured metadata.
+  // Detect common names and ISO-639 codes locally instead of relying on a remote badge template.
+  static final _languagePatterns = <String, RegExp>{
+    'English': RegExp(r'\b(?:english|eng)\b', caseSensitive: false),
+    'Hindi': RegExp(r'\b(?:hindi|hin)\b', caseSensitive: false),
+    'Tamil': RegExp(r'\b(?:tamil|tam)\b', caseSensitive: false),
+    'Telugu': RegExp(r'\b(?:telugu|tel)\b', caseSensitive: false),
+    'Malayalam': RegExp(r'\b(?:malayalam|mal)\b', caseSensitive: false),
+    'Kannada': RegExp(r'\b(?:kannada|kan)\b', caseSensitive: false),
+    'Bengali': RegExp(r'\b(?:bengali|bangla|ben)\b', caseSensitive: false),
+    'Marathi': RegExp(r'\b(?:marathi|mar)\b', caseSensitive: false),
+    'Punjabi': RegExp(r'\b(?:punjabi|pan)\b', caseSensitive: false),
+    'Urdu': RegExp(r'\b(?:urdu|urd)\b', caseSensitive: false),
+    'Gujarati': RegExp(r'\b(?:gujarati|guj)\b', caseSensitive: false),
+    'Odia': RegExp(r'\b(?:odia|oriya|ori)\b', caseSensitive: false),
+    'Japanese': RegExp(r'\b(?:japanese|jpn)\b', caseSensitive: false),
+    'Korean': RegExp(r'\b(?:korean|kor)\b', caseSensitive: false),
+    'Chinese': RegExp(r'\b(?:chinese|zho|chi)\b', caseSensitive: false),
+    'Spanish': RegExp(r'\b(?:spanish|spa)\b', caseSensitive: false),
+    'Latino': RegExp(r'\b(?:latino|lat)\b', caseSensitive: false),
+    'French': RegExp(r'\b(?:french|fra|fre)\b', caseSensitive: false),
+    'German': RegExp(r'\b(?:german|deu|ger)\b', caseSensitive: false),
+    'Italian': RegExp(r'\b(?:italian|ita)\b', caseSensitive: false),
+    'Portuguese': RegExp(r'\b(?:portuguese|por)\b', caseSensitive: false),
+    'Russian': RegExp(r'\b(?:russian|rus)\b', caseSensitive: false),
+    'Arabic': RegExp(r'\b(?:arabic|ara)\b', caseSensitive: false),
+    'Turkish': RegExp(r'\b(?:turkish|tur)\b', caseSensitive: false),
+    'Thai': RegExp(r'\b(?:thai|tha)\b', caseSensitive: false),
+    'Indonesian': RegExp(r'\b(?:indonesian|ind)\b', caseSensitive: false),
+    'Vietnamese': RegExp(r'\b(?:vietnamese|vie)\b', caseSensitive: false),
+    'Polish': RegExp(r'\b(?:polish|pol)\b', caseSensitive: false),
+    'Dutch': RegExp(r'\b(?:dutch|nld|dut)\b', caseSensitive: false),
+    'Ukrainian': RegExp(r'\b(?:ukrainian|ukr)\b', caseSensitive: false),
+    'Greek': RegExp(r'\b(?:greek|ell)\b', caseSensitive: false),
+    'Hebrew': RegExp(r'\b(?:hebrew|heb)\b', caseSensitive: false),
+    'Persian': RegExp(r'\b(?:persian|farsi|fas|per)\b', caseSensitive: false),
+  };
 
   /// What the badge patterns read: the text and file name, with flags spelled out as languages.
   late final String _badgeText = '$_raw ${[for (final m in _flags.allMatches(text)) ?_flagLanguage(m[0]!)].join(' ')}';
