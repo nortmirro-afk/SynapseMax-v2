@@ -52,7 +52,7 @@ class AppSettings {
   static SharedPreferences? _prefs;
 
   // Profile
-  static final displayName = Setting<String>('profile.name', 'Guest');
+  static final displayName = Setting<String>('profile.name', 'You');
   static final avatarUrl = Setting<String?>('profile.avatar', null);
   static final avatarLabel = Setting<String?>('profile.avatarLabel', null);
 
@@ -348,6 +348,7 @@ class AppSettings {
       final v = p.get(s.key);
       if (v != null && (s.fallback == null || v.runtimeType == s.fallback.runtimeType)) s.value = v;
     }
+    if (displayName.value.trim().toLowerCase() == 'guest') displayName.set('You');
   }
 
   /// Reads every setting again (another profile's are in place): one not saved goes back to its
@@ -359,6 +360,7 @@ class AppSettings {
       final v = p.get(s.key);
       s.value = v != null && (s.fallback == null || v.runtimeType == s.fallback.runtimeType) ? v : s.fallback;
     }
+    if (displayName.value.trim().toLowerCase() == 'guest') displayName.set('You');
   }
 
   /// Every setting's saved name (a new profile can start with the settings of the one in use).
@@ -376,27 +378,6 @@ class AppSettings {
         p.setInt(key, i);
       case String s:
         p.setString(key, s);
-    }
-  }
-
-  // ── account sync (name and avatar travel on the account itself) ──
-
-  static List<Setting<Object?>> get synced =>
-      _all.where((s) => !s.key.startsWith('profile.') && !s.key.startsWith('device.')).toList();
-  static final Listenable anySynced = Listenable.merge(synced);
-
-  static Future<Map<String, Map<String, dynamic>>> syncSnapshot() async => {for (final s in synced) s.key: {'v': s.value}};
-
-  static Future<void> syncApply(String key, Map<String, dynamic>? data) async {
-    if (data == null) return;
-    final s = synced.where((x) => x.key == key).firstOrNull;
-    if (s == null) return;
-    var v = data['v'];
-    if (v is double && s.fallback is int) v = v.toInt();
-    try {
-      s.set(v);
-    } catch (_) {
-      // wrong type from an older build: keep ours
     }
   }
 

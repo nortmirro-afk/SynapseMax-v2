@@ -4,11 +4,11 @@
 //
 // A profile's data is what belongs to a person: the settings, Continue watching and Up next,
 // My List, the music library, manga favourites, history and pins, audiobooks in progress, Live TV
-// favourites, the VyseTV account it is signed in with, its Trakt, Simkl and AniList sign-ins and
+// favourites, its Trakt, Simkl and AniList connections and
 // what they know, and the tracker updates still waiting to go out. Only one profile's data is in
 // place at a time; the others' wait in files of their own (profiles/<id>.json).
 //
-// Changing profile happens while VyseTV runs ([swapTo], then the app reloads each of those parts:
+// Changing profile happens while SynapseMax runs ([swapTo], then the app reloads each of those parts:
 // screens/profiles/profile_switch.dart). Everything else is the device's and shared by every
 // profile: Downloads, this device's own settings (device.*), debrid, Usenet, FebBox, media
 // servers, IPTV playlists, caches and the update checks.
@@ -61,7 +61,7 @@ abstract final class Profiles {
   /// The profile whose data is in place.
   static final active = ValueNotifier<String?>(null);
 
-  /// Ask "Who's watching?" each time VyseTV opens (with two profiles or more).
+  /// Ask "Who's watching?" each time SynapseMax opens (with two profiles or more).
   static final ask = ValueNotifier<bool>(true);
 
   static Profile? get current => list.value.where((p) => p.id == active.value).firstOrNull;
@@ -82,16 +82,19 @@ abstract final class Profiles {
         k == 'audiobooks.recents' ||
         k.startsWith('live_tv_favorite_') ||
         k == 'iptv.vod.places' ||
-        k == 'vyse.auth' ||
-        k.startsWith('sync.known.') ||
         k.startsWith('trackers.');
   }
 
-  /// First thing as VyseTV starts: reads the profiles (and finishes a switch 1.0.8 left for
+  /// First thing as SynapseMax starts: reads the profiles (and finishes a switch 1.0.8 left for
   /// its next start).
   static Future<void> prepare() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      // Clear legacy app-account sessions and cloud-sync markers from older installs.
+      await prefs.remove('vyse.auth');
+      for (final key in prefs.getKeys().where((k) => k.startsWith('sync.known.'))) {
+        await prefs.remove(key);
+      }
       _read(prefs);
       final next = prefs.getString(_nextKey);
       await prefs.remove(_pickedKey);
@@ -182,7 +185,7 @@ abstract final class Profiles {
       final f = await _file(id);
       if (await f.exists()) await f.delete();
     } catch (_) {}
-    // one left: no more asking, it's simply VyseTV again
+    // one left: no more asking, it's simply the local profile again
     if (list.value.length == 1) list.value = const [];
     await _save();
     return true;

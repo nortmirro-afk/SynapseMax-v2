@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, FilteringTextInputFormatter, LengthLimitingTextInputFormatter, TextInputFormatter;
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../data/account/account_sync.dart';
 import '../../data/sources/addons.dart';
 import '../../data/sources/plugins/js_plugins.dart' show PluginEntry, PluginLog, PluginRepoInfo, PluginRepos;
 import '../../data/sources/plugins/plugin_catalogs.dart' show PluginCatalogs;
@@ -24,7 +23,6 @@ import '../../data/sources/film_sources/film_sources.dart';
 import '../../data/sources/film_sources/source_settings.dart';
 import '../../data/sources/torrents.dart';
 import '../../data/playback/intro_db.dart' show SegmentKind;
-import '../../data/account/account.dart';
 import '../../core/platform/device_performance.dart' show DevicePerformance;
 import '../../core/platform/platform_detector.dart' show PlatformDetector;
 import '../../core/platform/tizen_tv.dart';
@@ -32,11 +30,6 @@ import '../../data/phone_edit/phone_session.dart';
 import '../../data/playback/playback_report.dart';
 import '../../data/playback/player_engine.dart';
 import '../player/player_info.dart' show showReportCard;
-import '../../data/party/party.dart';
-import '../../data/party/friends.dart';
-import '../party/friends_view.dart';
-import '../party/party_widgets.dart';
-import 'account_sheet.dart';
 import 'phone_edit_dialog.dart';
 import 'recent_playbacks.dart';
 import '../../data/usenet/usenet.dart' show Usenet;
@@ -91,16 +84,15 @@ Color get _card => VyseColors.surface;
 const _danger = Color(0xFFF26B6B);
 
 enum _Tab {
-  account('Account', 'Your profile, sign-in and sync.', Icons.person_outline_rounded),
-  party('Party profile', 'How everyone in Party sees you.', Icons.public_rounded),
+  profile('Profile', 'Your local profile and profiles on this device.', Icons.person_outline_rounded),
   appearance('Appearance', 'The ambient light behind every page, how Home looks, and what the navbar shows.', Icons.palette_outlined),
-  addons('Addons', 'Stremio addons for catalogs, details, sources and subtitles. Synced with your account.', Icons.extension_outlined),
-  sources('Sources', 'Where films and shows play from, and in what order. Synced with your account.', Icons.dns_outlined),
+  addons('Addons', 'Stremio addons for catalogs, details, sources and subtitles. Saved on this device.', Icons.extension_outlined),
+  sources('Sources', 'Where films and shows play from, and in what order. Saved on this device.', Icons.dns_outlined),
   debrid('Debrid', 'Stream torrents from a debrid service instead of peer to peer. Saved on this device.', Icons.cloud_download_outlined),
   usenet('Usenet', 'Your own Usenet providers and Newznab indexers, searched and played straight from this device. Saved on this device.', Icons.newspaper_outlined),
   playback('Playback', 'How videos play by default. Saved on this device.', Icons.play_circle_outline_rounded),
   subtitles('Subtitles', 'Default captions for the player. Saved on this device.', Icons.closed_caption_outlined),
-  about('About', 'VyseTV, its version and where to find us.', Icons.info_outline_rounded),
+  about('About', 'SynapseMax, its version and where to find us.', Icons.info_outline_rounded),
   danger('Danger Zone', "Resets that can't be undone.", Icons.warning_amber_rounded);
 
   const _Tab(this.label, this.blurb, this.icon);
@@ -111,11 +103,8 @@ enum _Tab {
 
 /// Profile & settings, opened from the avatar at the bottom of the rail.
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({super.key, this.partyProfile = false, this.addons = false});
+  const ProfilePage({super.key, this.addons = false});
   static const route = 'profile';
-
-  /// Open on the Party profile tab.
-  final bool partyProfile;
 
   /// Open on the Addons tab.
   final bool addons;
@@ -125,8 +114,8 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
-  static _Tab _last = _Tab.account;
-  late _Tab _tab = widget.partyProfile ? (_last = _Tab.party) : (widget.addons ? (_last = _Tab.addons) : _last);
+  static _Tab _last = _Tab.profile;
+  late _Tab _tab = widget.addons ? (_last = _Tab.addons) : _last;
   final _scroll = ScrollController();
 
   @override
@@ -153,8 +142,7 @@ class _ProfilePageState extends State<ProfilePage> {
           Text(_tab.blurb, style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
           const SizedBox(height: 26),
           switch (_tab) {
-            _Tab.account => const _AccountTab(),
-            _Tab.party => const _PartyTab(),
+            _Tab.profile => const _ProfileTab(),
             _Tab.appearance => const _AppearanceTab(),
             _Tab.addons => const _AddonsTab(),
             _Tab.sources => const _SourcesTab(),
@@ -307,42 +295,25 @@ class _Header extends StatelessWidget {
       ),
     );
 
-    final info = ListenableBuilder(
-      listenable: Listenable.merge([AppSettings.displayName, Account.user]),
-      builder: (context, _) {
-        final u = Account.user.value;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              AppSettings.displayName.value,
-              style: TextStyle(fontSize: phone ? 28 : 40, fontWeight: FontWeight.w800, letterSpacing: -1.2, height: 1.05),
-            ),
-            const SizedBox(height: 8),
-            Text(u == null ? 'Local profile  ·  not signed in' : '@${u.username}', style: TextStyle(fontSize: 14, color: VyseColors.textDim)),
-            const SizedBox(height: 3),
-            Text(u == null ? 'Sign in to use your profile on every device' : u.email, style: TextStyle(fontSize: 12.5, color: VyseColors.textFaint)),
-          ],
-        );
-      },
-    );
-
-    final actions = ValueListenableBuilder<AccountUser?>(
-      valueListenable: Account.user,
-      builder: (context, u, _) => Wrap(
-        spacing: 8,
-        runSpacing: 8,
+    final info = ValueListenableBuilder<String>(
+      valueListenable: AppSettings.displayName,
+      builder: (context, name, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // On a TV: change everything here from a phone instead of with the remote.
-          if (PlatformDetector.isTV() && PhoneSession.available)
-            _SmallButton(label: 'Edit on your phone', icon: Icons.qr_code_2_rounded, onTap: () => showPhoneEditDialog(context)),
-          if (u == null) ...[
-            _SmallButton(label: 'Create account', onTap: () => showAccountSheet(context, register: true)),
-            _SmallButton(label: 'Sign in', onTap: () => showAccountSheet(context), primary: true),
-          ] else
-            _SmallButton(label: 'Sign out', icon: Icons.logout_rounded, onTap: Account.signOut),
+          Text(name, style: TextStyle(fontSize: phone ? 28 : 40, fontWeight: FontWeight.w800, letterSpacing: -1.2, height: 1.05)),
+          const SizedBox(height: 8),
+          Text('Local profile', style: TextStyle(fontSize: 14, color: VyseColors.textDim)),
         ],
       ),
+    );
+
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (PlatformDetector.isTV() && PhoneSession.available)
+          _SmallButton(label: 'Edit on your phone', icon: Icons.qr_code_2_rounded, onTap: () => showPhoneEditDialog(context)),
+      ],
     );
 
     if (phone) {
@@ -417,7 +388,7 @@ class _SmallButton extends StatelessWidget {
   final bool danger;
 
   // the main one filled; the rest outlined (TV) or tonal (phone and PC)
-  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
+  // SynapseMax's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
   Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
 
@@ -470,7 +441,7 @@ class _SideItem extends StatelessWidget {
 
   // with a D-pad, settings start on the tab that is showing, and Left from what it shows comes
   // back to it (autofocusFallback). TV M3's list item, or M3's navigation drawer item.
-  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
+  // SynapseMax's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
   Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
 
@@ -583,7 +554,7 @@ class _StreamingModeNote extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             on
-                ? "Videos play from VyseTV's own sources, so your addons and plugins aren't used for sources. To use them, turn Streaming mode off."
+                ? "Videos play from SynapseMax's own sources, so your addons and plugins aren't used for sources. To use them, turn Streaming mode off."
                 : 'When you play something, you pick a source from your addons and plugins.',
             style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35),
           ),
@@ -729,7 +700,7 @@ class _Switch extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
 
-  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
+  // SynapseMax's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
   Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
 
@@ -781,7 +752,7 @@ class _Choice<T> extends StatelessWidget {
   final String Function(T) label;
   final ValueChanged<T> onChanged;
 
-  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
+  // SynapseMax's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
   Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
 
@@ -1029,8 +1000,8 @@ class _Dropdown<T> extends StatelessWidget {
 
 // ───────────────────────── Tabs ─────────────────────────
 
-class _AccountTab extends StatelessWidget {
-  const _AccountTab();
+class _ProfileTab extends StatelessWidget {
+  const _ProfileTab();
 
   Future<void> _rename(BuildContext context) async {
     final c = TextEditingController(text: AppSettings.displayName.value);
@@ -1040,16 +1011,7 @@ class _AccountTab extends StatelessWidget {
         backgroundColor: VyseColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Display name', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-        content: SizedBox(
-          width: 360,
-          child: TextField(
-            controller: c,
-            autofocus: true,
-            maxLength: 24,
-            onSubmitted: (v) => Navigator.pop(ctx, v),
-            decoration: const InputDecoration(hintText: 'Your name'),
-          ),
-        ),
+        content: SizedBox(width: 360, child: TextField(controller: c, autofocus: true, maxLength: 24, onSubmitted: (v) => Navigator.pop(ctx, v), decoration: const InputDecoration(hintText: 'Your name'))),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Save')),
@@ -1071,25 +1033,17 @@ class _AccountTab extends StatelessWidget {
             builder: (context, label, _) => _Row(
               title: 'Avatar',
               subtitle: label ?? 'Default',
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const ProfileAvatar(size: 44),
-                  const SizedBox(width: 12),
-                  _SmallButton(label: 'Change avatar', onTap: () => showAvatarPicker(context)),
-                ],
-              ),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                const ProfileAvatar(size: 44),
+                const SizedBox(width: 12),
+                _SmallButton(label: 'Change avatar', onTap: () => showAvatarPicker(context)),
+              ]),
             ),
           ),
           ValueListenableBuilder(
             valueListenable: AppSettings.displayName,
-            builder: (context, name, _) => _Row(
-              title: 'Display name',
-              subtitle: name,
-              trailing: _SmallButton(label: 'Rename', onTap: () => _rename(context)),
-            ),
+            builder: (context, name, _) => _Row(title: 'Display name', subtitle: name, trailing: _SmallButton(label: 'Rename', onTap: () => _rename(context))),
           ),
-          // Who's watching? (profiles/profiles_page.dart)
           ValueListenableBuilder<List<Profile>>(
             valueListenable: Profiles.list,
             builder: (context, list, _) => _Row(
@@ -1102,64 +1056,12 @@ class _AccountTab extends StatelessWidget {
           ),
         ],
       ),
-      ValueListenableBuilder<AccountUser?>(
-        valueListenable: Account.user,
-        builder: (context, u, _) => _Section(
-          title: 'Account',
-          subtitle: u == null
-              ? 'Sign in to keep My List, history and reading progress on all your devices.'
-              : 'Your profile follows this account to every device.',
-          children: [
-            if (u == null)
-              _Row(
-                title: 'Not signed in',
-                subtitle: 'Everything is saved on this device for now.',
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _SmallButton(label: 'Create account', onTap: () => showAccountSheet(context, register: true)),
-                    const SizedBox(width: 8),
-                    _SmallButton(label: 'Sign in', primary: true, onTap: () => showAccountSheet(context)),
-                  ],
-                ),
-              )
-            else
-              _Row(
-                title: '@${u.username}',
-                subtitleWidget: ValueListenableBuilder<String>(
-                  valueListenable: AccountSync.status,
-                  builder: (context, s, _) =>
-                      Text(s.isEmpty ? u.email : '${u.email}  ·  $s', style: TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
-                ),
-                subtitle: u.email,
-                trailing: _SmallButton(label: 'Sign out', icon: Icons.logout_rounded, onTap: Account.signOut),
-              ),
-          ],
-        ),
-      ),
-      ValueListenableBuilder<AccountUser?>(
-        valueListenable: Account.user,
-        builder: (context, u, _) => _Section(
-          title: 'Password',
-          children: [
-            _Row(
-              title: 'Change password',
-              subtitle: u == null ? 'Sign in to change your password.' : 'Your other devices get signed out when you change it.',
-              trailing: u == null
-                  ? _SmallButton(label: 'Sign in', onTap: () => showAccountSheet(context))
-                  : _SmallButton(label: 'Change', onTap: () => showAccountSheet(context, changePassword: true)),
-            ),
-          ],
-        ),
-      ),
       const _ConnectedServices(),
       if (DiscordStatus.here) const _DiscordSection(),
     ],
   );
 }
 
-/// A computer: your Discord status says what you're doing here (data/discord). Phones and TVs
-/// have no way to set one, so they have no such section.
 class _DiscordSection extends StatelessWidget {
   const _DiscordSection();
 
@@ -1176,7 +1078,7 @@ class _DiscordSection extends StatelessWidget {
           subtitleWidget: ValueListenableBuilder<bool>(
             valueListenable: DiscordPresence.connected,
             builder: (context, linked, _) => Text(
-              !on ? 'Off: nothing from VyseTV on your status' : (linked ? 'Connected to Discord' : 'Waiting for the Discord app'),
+              !on ? 'Off: nothing from SynapseMax on your status' : (linked ? 'Connected to Discord' : 'Waiting for the Discord app'),
               style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35),
             ),
           ),
@@ -1209,7 +1111,7 @@ class _ConnectedServices extends StatelessWidget {
   static String _status(TrackerState s) {
     if (!s.configured) return 'Not set up yet';
     if (!s.connected) return 'Not connected';
-    if (s.reconnect) return 'Sign in again to keep it updated${s.pending > 0 ? ' · ${s.pending} waiting' : ''}';
+    if (s.reconnect) return 'Reconnect to keep it updated${s.pending > 0 ? ' · ${s.pending} waiting' : ''}';
     return [
       s.userName.isEmpty ? 'Connected' : 'Connected as ${s.userName}',
       if (s.expiresSoon) 'sign-in ends soon',
@@ -1227,7 +1129,7 @@ class _ConnectedServices extends StatelessWidget {
       final anime = states[TrackerId.anilist]?.connected ?? false;
       return _Section(
         title: 'Connected services',
-        subtitle: 'What you watch in VyseTV keeps your lists there up to date. Signing in stays on this device.',
+        subtitle: 'What you watch in SynapseMax keeps your lists there up to date. Signing in stays on this device.',
         children: [
           for (final id in TrackerId.values) ...[
             if (states[id] case final s?) ...[
@@ -1282,7 +1184,7 @@ class _ConnectedServices extends StatelessWidget {
                 _Row(title: 'Sync My List', subtitle: 'Adding here puts it on your Trakt watchlist', trailing: _Toggle(AppSettings.traktList)),
                 _Row(
                   title: 'History removals reach Trakt',
-                  subtitle: 'Removing a title from History here also removes the plays VyseTV sent to Trakt',
+                  subtitle: 'Removing a title from History here also removes the plays SynapseMax sent to Trakt',
                   trailing: _Toggle(AppSettings.traktHistory),
                 ),
               ],
@@ -1300,196 +1202,6 @@ class _ConnectedServices extends StatelessWidget {
   );
 }
 
-class _PartyTab extends StatelessWidget {
-  const _PartyTab();
-
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder<AccountUser?>(
-    valueListenable: Account.user,
-    builder: (context, u, _) {
-      if (u == null) {
-        return _Section(
-          title: 'Your Party profile',
-          subtitle: 'Bio, banner, privacy and status belong to your account.',
-          children: [
-            _Row(
-              title: 'Not signed in',
-              subtitle: 'Sign in to set up how others see you.',
-              trailing: _SmallButton(label: 'Sign in', primary: true, onTap: () => showAccountSheet(context)),
-            ),
-          ],
-        );
-      }
-      final phone = Layout.isPhone(context);
-      final preview = ListenableBuilder(
-        listenable: Listenable.merge([AppSettings.displayName, AppSettings.avatarUrl]),
-        builder: (context, _) => PartyProfileCard(profile: PartyProfile.mine()!, preview: true),
-      );
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'PREVIEW',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .8, color: VyseColors.textDim),
-          ),
-          const SizedBox(height: 10),
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: phone ? double.infinity : 380),
-            child: preview,
-          ),
-          const SizedBox(height: 34),
-          _Section(
-            title: 'Look',
-            children: [
-              ValueListenableBuilder(
-                valueListenable: AppSettings.avatarLabel,
-                builder: (context, label, _) => _Row(
-                  title: 'Avatar',
-                  subtitle: label ?? 'Default',
-                  trailing: _SmallButton(label: 'Change', onTap: () => showAvatarPicker(context)),
-                ),
-              ),
-              _Row(
-                title: 'Banner',
-                subtitle: u.bannerUrl.isEmpty ? 'None yet. A colour from your username shows instead.' : 'Shown across the top of your profile.',
-                trailing: _SmallButton(label: u.bannerUrl.isEmpty ? 'Add' : 'Change', onTap: () => showBannerDialog(context)),
-              ),
-              _Row(
-                title: 'Bio',
-                subtitle: u.bio.isEmpty ? 'A few words about you.' : u.bio,
-                trailing: _SmallButton(
-                  label: 'Edit',
-                  onTap: () async {
-                    final v = await showTextEditDialog(context, title: 'Bio', initial: u.bio, maxLength: 190, maxLines: 4, hint: 'Movies, shows, vibes…');
-                    if (v != null && v != u.bio && context.mounted) await saveProfile(context, {'bio': v});
-                  },
-                ),
-              ),
-              _Row(
-                title: 'Status line',
-                subtitle: u.customStatus.isEmpty ? 'Shows under your name, e.g. "rewatching Dark".' : u.customStatus,
-                trailing: _SmallButton(
-                  label: 'Edit',
-                  onTap: () async {
-                    final v = await showTextEditDialog(context, title: 'Status line', initial: u.customStatus, maxLength: 80, hint: 'What are you up to?');
-                    if (v != null && v != u.customStatus && context.mounted) await saveProfile(context, {'customStatus': v});
-                  },
-                ),
-              ),
-            ],
-          ),
-          _Section(
-            title: 'Privacy',
-            children: [
-              _Row(
-                title: 'Profile',
-                subtitle: u.private
-                    ? "Private. Nobody can add you or message you, and only friends see your bio, banner, status line and what you watch. You can still add people, and once you're friends it works both ways."
-                    : 'Public. Anyone can add you and see your profile and what you watch. Friends can message you.',
-                below: _Choice<bool>(
-                  value: u.private,
-                  options: const [false, true],
-                  label: (v) => v ? 'Private' : 'Public',
-                  onChanged: (v) => saveProfile(context, {'visibility': v ? 'private' : 'public'}),
-                ),
-              ),
-              _Row(
-                title: 'Online list',
-                subtitle: u.onlineListHidden
-                    ? "Hidden. You never appear in Party's online list, but your profile still shows when you're online. To look offline everywhere, set Status to Invisible."
-                    : u.private
-                    ? "Shown. You appear in Party's online list with your name and avatar; your status line and what you watch stay with friends."
-                    : "Shown. You appear in Party's online list, with what you're watching.",
-                below: _Choice<bool>(
-                  value: u.onlineListHidden,
-                  options: const [false, true],
-                  label: (v) => v ? 'Hide' : 'Show',
-                  onChanged: (v) => saveProfile(context, {'onlineList': v ? 'hide' : 'show'}),
-                ),
-              ),
-              _Row(
-                title: 'Who can message me',
-                subtitle: 'Messages disappear 24 hours after they are sent.',
-                below: _Choice<bool>(
-                  value: u.dmsOff,
-                  options: const [false, true],
-                  label: (v) => v ? 'Nobody' : 'Friends',
-                  onChanged: (v) => saveProfile(context, {'dmPolicy': v ? 'nobody' : 'friends'}),
-                ),
-              ),
-              _Row(
-                title: "Show what I'm watching",
-                subtitle: u.private
-                    ? 'Only your friends see the title you have playing while your profile is private.'
-                    : 'Your profile and the online list show the title you have playing.',
-                trailing: _Switch(value: !u.hideActivity, onChanged: (v) => saveProfile(context, {'hideActivity': !v})),
-              ),
-              _Row(
-                title: 'Show my library',
-                subtitle: u.private
-                    ? 'Friends can open your My List, liked songs, public playlists and the artists you follow from your profile.'
-                    : 'People can open your My List, liked songs, public playlists and the artists you follow from your profile.',
-                trailing: _Toggle(AppSettings.partyLibrary),
-              ),
-              _Row(
-                title: 'Music autoplay',
-                subtitle: 'When your queue runs out, keep playing songs like the last one.',
-                trailing: _Toggle(AppSettings.musicAutoplay),
-              ),
-              ValueListenableBuilder<FriendLists>(
-                valueListenable: Friends.lists,
-                builder: (context, l, _) => _Row(
-                  title: 'Blocked people',
-                  subtitle: l.blocked.isEmpty
-                      ? "Nobody. Blocked people can't add you, message you or see your profile."
-                      : '${l.blocked.length} blocked. They can\'t add you, message you or see your profile.',
-                  trailing: _SmallButton(label: 'Manage', onTap: () => showBlockedDialog(context)),
-                ),
-              ),
-              _Row(
-                title: 'Party rules',
-                subtitle: switch (u.termsAt) {
-                  final d? => 'You accepted these on ${d.day} ${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month - 1]} ${d.year}.',
-                  null => 'What everyone in Party agrees to.',
-                },
-                trailing: _SmallButton(label: 'Read', onTap: () => showPartyRules(context)),
-              ),
-            ],
-          ),
-          _Section(
-            title: 'Status',
-            children: [
-              _Row(
-                title: 'Show me as',
-                subtitle: switch (u.statusMode) {
-                  'idle' => 'Idle: you look away from keyboard.',
-                  'dnd' => 'Do not disturb: no message pop-ups.',
-                  'invisible' => 'Invisible: you appear offline but can use everything.',
-                  _ => 'Online: everyone sees when you are around.',
-                },
-                below: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal, // four options don't fit a phone's width
-                  child: _Choice<String>(
-                    value: u.statusMode,
-                    options: const ['online', 'idle', 'dnd', 'invisible'],
-                    label: (v) => switch (v) {
-                      'idle' => 'Idle',
-                      'dnd' => 'Do not disturb',
-                      'invisible' => 'Invisible',
-                      _ => 'Online',
-                    },
-                    onChanged: (v) => saveProfile(context, {'statusMode': v}),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      );
-    },
-  );
-}
-
 class _AppearanceTab extends StatelessWidget {
   const _AppearanceTab();
 
@@ -1501,18 +1213,18 @@ class _AppearanceTab extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
             _Section(title: 'Look', children: [
-              // VyseTV's own (navy, the theme glowing behind) or Solid (the theme colours everything)
+              // SynapseMax's own (navy, the theme glowing behind) or Solid (the theme colours everything)
               ValueListenableBuilder<String>(
                 valueListenable: AppSettings.themeStyle,
                 builder: (context, style, _) => _Row(
                   title: 'Style',
                   subtitle: style == 'solid'
                       ? "Solid: the whole app in your theme's colours, no glow"
-                      : 'VyseTV: deep navy, your theme in the accents and glowing behind the pages',
+                      : 'SynapseMax: deep navy, your theme in the accents and glowing behind the pages',
                   below: _Segmented<String>(
                     setting: AppSettings.themeStyle,
                     options: const ['glow', 'solid'],
-                    label: (s) => s == 'solid' ? 'Solid' : 'VyseTV',
+                    label: (s) => s == 'solid' ? 'Solid' : 'SynapseMax',
                   ),
                 ),
               ),
@@ -1762,7 +1474,7 @@ class _AutoPipRow extends StatelessWidget {
     builder: (context, on, _) => _Row(
       title: 'Picture-in-picture when you leave',
       subtitle: defaultTargetPlatform == TargetPlatform.macOS
-          ? "A playing video carries on in a small window when VyseTV's window is covered, minimised or hidden. "
+          ? "A playing video carries on in a small window when SynapseMax's window is covered, minimised or hidden. "
                 'Off: it stays where it is'
           : 'A playing video carries on in a small window when you go to the home screen. Off: it stays in the app',
       trailing: _Switch(value: on, onChanged: AppSettings.autoPip.set),
@@ -1779,7 +1491,7 @@ class _LeanRow extends StatelessWidget {
     valueListenable: Lean.changes,
     builder: (context, on, _) => _Row(
       title: 'Lighter interface',
-      subtitle: 'Fewer animations and effects, so VyseTV stays quick on this TV. Switch it off for the full look if your TV keeps up',
+      subtitle: 'Fewer animations and effects, so SynapseMax stays quick on this TV. Switch it off for the full look if your TV keeps up',
       trailing: _Switch(value: on, onChanged: Lean.choose),
     ),
   );
@@ -1798,7 +1510,7 @@ class _FrameTimingRow extends StatelessWidget {
   );
 }
 
-/// Settings → Appearance, on an Android TV: what draws VyseTV, Skia or Impeller, picked here or
+/// Settings → Appearance, on an Android TV: what draws SynapseMax, Skia or Impeller, picked here or
 /// by the app for this TV (RendererChoice in FlutterRendererPolicy.kt). It applies at the next
 /// start; a pick the TV can't start with is dropped by itself after two tries.
 class _RendererRow extends StatelessWidget {
@@ -1817,8 +1529,8 @@ class _RendererRow extends StatelessWidget {
       final auto = DevicePerformance.rendererAutomatic, now = DevicePerformance.renderer;
       return _Row(
         title: 'Renderer',
-        subtitle: 'What draws VyseTV. One can be quicker than the other on a given TV: compare them with the frame timing. '
-            'Automatic picks for this TV${auto == null ? '' : ' ($auto here)'}. A change applies the next time VyseTV starts'
+        subtitle: 'What draws SynapseMax. One can be quicker than the other on a given TV: compare them with the frame timing. '
+            'Automatic picks for this TV${auto == null ? '' : ' ($auto here)'}. A change applies the next time SynapseMax starts'
             '${now == null ? '' : '; $now draws it now'}',
         below: _Choice<String>(
           value: const ['skia', 'impeller'].contains(chosen) ? chosen : '',
@@ -1855,7 +1567,7 @@ class _Navigation extends StatelessWidget {
         title: 'Navigation',
         subtitle: 'The sections in the navbar, in order: top to bottom on the rail; on a phone, ${more ? 'the first three in the bar and the rest under More' : 'left to right in a bar that slides'}. '
             'Drag a row or use the arrows to move it; switch one off to hide it. '
-            'VyseTV opens on the first one showing, and Back returns to it. Profile and settings are always there.',
+            'SynapseMax opens on the first one showing, and Back returns to it. Profile and settings are always there.',
         children: [
           // a phone's bar: every section sliding sideways, or the first few and More
           if (!PlatformDetector.isTV())
@@ -2117,7 +1829,7 @@ class _PlaybackTab extends StatelessWidget {
             ),
           _Row(
             title: 'Streaming mode',
-            subtitle: "On: videos play right away from VyseTV's servers. Off: pick a source from your addons first",
+            subtitle: "On: videos play right away from SynapseMax's servers. Off: pick a source from your addons first",
             trailing: _Toggle(AppSettings.streamingMode),
           ),
           _Row(
@@ -2234,7 +1946,7 @@ class _NetworkSection extends StatelessWidget {
         children: [
           _Row(
             title: 'Encrypted DNS',
-            subtitle: "Look up the sites VyseTV uses over HTTPS with the service you pick, instead of your network's DNS. "
+            subtitle: "Look up the sites SynapseMax uses over HTTPS with the service you pick, instead of your network's DNS. "
                 "It gets past DNS blocks and keeps the lookups private. Off: your network's DNS",
             below: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2411,7 +2123,7 @@ class _TorrentSection extends StatelessWidget {
         children: [
           _Row(
             title: 'Memory',
-            subtitle: 'How much of the video is kept ready. More plays smoother; too much can close VyseTV on a device with little memory',
+            subtitle: 'How much of the video is kept ready. More plays smoother; too much can close SynapseMax on a device with little memory',
             below: _Choice<int>(value: Torrents.memory, options: Torrents.memoryChoices, label: _size, onChanged: AppSettings.torrentMemory.set),
           ),
           _Row(
@@ -2991,7 +2703,7 @@ class _SubtitlesTab extends StatelessWidget {
         children: [
           _Row(
             title: 'Caption style',
-            subtitle: 'Back to how VyseTV draws subtitles out of the box',
+            subtitle: 'Back to how SynapseMax draws subtitles out of the box',
             trailing: _SmallButton(label: 'Reset', icon: Icons.restart_alt_rounded, onTap: SubtitleStyle.resetCaption),
           ),
         ],
@@ -3310,7 +3022,7 @@ class _AboutTab extends StatelessWidget {
           final up = Updater.instance;
           final newer = up.newer;
           return _Section(
-            title: 'VyseTV',
+            title: 'SynapseMax',
             children: [
               _Row(
                 title: 'Version',
@@ -3341,7 +3053,7 @@ class _AboutTab extends StatelessWidget {
               ),
               _Row(
                 title: 'Check automatically',
-                subtitle: 'Looks for a new version when VyseTV starts, and tells you',
+                subtitle: 'Looks for a new version when SynapseMax starts, and tells you',
                 trailing: _Toggle(AppSettings.updateAuto),
               ),
               const _Row(title: 'Movies, Music, Manga, Audiobooks and Live TV', subtitle: 'Everything you watch, read and listen to in one place.'),
@@ -3376,14 +3088,10 @@ class _DangerTab extends StatelessWidget {
           content: Text(body, style: TextStyle(color: VyseColors.textDim)),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(action, style: const TextStyle(color: _danger, fontWeight: FontWeight.w700)),
-            ),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(action, style: const TextStyle(color: _danger, fontWeight: FontWeight.w700))),
           ],
         ),
-      ) ??
-      false;
+      ) ?? false;
 
   static void _done(BuildContext context, String message, IconData icon) {
     if (context.mounted) showToast(context, Text(message, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), icon: icon);
@@ -3397,164 +3105,43 @@ class _DangerTab extends StatelessWidget {
         children: [
           _Row(
             title: 'Reset preferences',
-            subtitle: 'Appearance, home, playback, subtitle and sync settings go back to defaults. Your name, avatar and addons stay.',
-            trailing: _SmallButton(
-              label: 'Reset',
-              danger: true,
-              onTap: () async {
-                if (!await _confirm(context, 'Reset preferences?', 'Every setting goes back to its default. Your name, avatar and addons stay.', 'Reset')) return;
-                AppSettings.resetPreferences();
-                if (context.mounted) _done(context, 'Preferences reset', Icons.restart_alt_rounded);
-              },
-            ),
+            subtitle: 'Appearance, home, playback and subtitle settings go back to defaults. Your name, avatar and addons stay.',
+            trailing: _SmallButton(label: 'Reset', danger: true, onTap: () async {
+              if (!await _confirm(context, 'Reset preferences?', 'Every setting goes back to its default. Your name, avatar and addons stay.', 'Reset')) return;
+              AppSettings.resetPreferences();
+              if (context.mounted) _done(context, 'Preferences reset', Icons.restart_alt_rounded);
+            }),
           ),
           _Row(
             title: 'Forget Usenet setup',
             subtitle: 'Removes your Usenet providers and indexers, with their passwords and API keys, from this device, and forgets what releases did and the statistics.',
-            trailing: _SmallButton(
-              label: 'Forget',
-              danger: true,
-              onTap: () async {
-                final u = UsenetSourcesStore.current.value;
-                if (u.providers.isEmpty && u.indexers.isEmpty) return _done(context, 'No Usenet setup on this device', Icons.dns_outlined);
-                if (!await _confirm(
-                  context,
-                  'Forget Usenet setup?',
-                  'Your ${u.providers.length} ${u.providers.length == 1 ? 'provider' : 'providers'} and ${u.indexers.length} ${u.indexers.length == 1 ? 'indexer' : 'indexers'} are removed from this device, with what releases did and the statistics.',
-                  'Forget',
-                )) {
-                  return;
-                }
-                await Usenet.reset();
-                if (context.mounted) _done(context, 'Usenet setup forgotten', Icons.dns_outlined);
-              },
-            ),
+            trailing: _SmallButton(label: 'Forget', danger: true, onTap: () async {
+              final u = UsenetSourcesStore.current.value;
+              if (u.providers.isEmpty && u.indexers.isEmpty) return _done(context, 'No Usenet setup on this device', Icons.dns_outlined);
+              if (!await _confirm(context, 'Forget Usenet setup?', 'Your ${u.providers.length} ${u.providers.length == 1 ? 'provider' : 'providers'} and ${u.indexers.length} ${u.indexers.length == 1 ? 'indexer' : 'indexers'} are removed from this device, with what releases did and the statistics.', 'Forget')) return;
+              await Usenet.reset();
+              if (context.mounted) _done(context, 'Usenet setup forgotten', Icons.dns_outlined);
+            }),
           ),
           _Row(
             title: 'Clear manga reading history',
             subtitle: 'Empties Continue reading and forgets every saved page.',
-            trailing: _SmallButton(
-              label: 'Clear',
-              danger: true,
-              onTap: () async {
-                final all = await MangaHistory.load();
-                if (!context.mounted) return;
-                if (all.isEmpty) return _done(context, 'No reading history to clear', Icons.menu_book_rounded);
-                if (!await _confirm(context, 'Clear reading history?', 'Continue reading will be empty (${all.length} ${all.length == 1 ? 'title' : 'titles'}).', 'Clear')) return;
-                for (final p in all) {
-                  await MangaHistory.remove(p.manga);
-                }
-                if (context.mounted) _done(context, 'Reading history cleared', Icons.menu_book_rounded);
-              },
-            ),
+            trailing: _SmallButton(label: 'Clear', danger: true, onTap: () async {
+              final all = await MangaHistory.load();
+              if (!context.mounted) return;
+              if (all.isEmpty) return _done(context, 'No reading history to clear', Icons.menu_book_rounded);
+              if (!await _confirm(context, 'Clear reading history?', 'Continue reading will be empty (${all.length} ${all.length == 1 ? 'title' : 'titles'}).', 'Clear')) return;
+              for (final p in all) { await MangaHistory.remove(p.manga); }
+              if (context.mounted) _done(context, 'Reading history cleared', Icons.menu_book_rounded);
+            }),
           ),
         ],
-      ),
-      ValueListenableBuilder(
-        valueListenable: Account.user,
-        builder: (context, u, _) => u == null
-            ? const SizedBox.shrink()
-            : _Section(
-                title: 'Account',
-                children: [
-                  _Row(
-                    title: 'Delete account',
-                    subtitle: 'Deletes @${u.username} with your profile, friends, messages and synced data. This can\'t be undone.',
-                    trailing: _SmallButton(
-                      label: 'Delete',
-                      danger: true,
-                      onTap: () async {
-                        final gone = await showDialog<bool>(context: context, builder: (_) => const _DeleteAccountDialog());
-                        if (gone == true && context.mounted) _done(context, 'Account deleted', Icons.person_off_rounded);
-                      },
-                    ),
-                  ),
-                ],
-              ),
       ),
     ],
   );
 }
 
-/// Asks for the password before the account is deleted for good.
-class _DeleteAccountDialog extends StatefulWidget {
-  const _DeleteAccountDialog();
-
-  @override
-  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
-}
-
-class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
-  final _password = TextEditingController();
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _password.dispose();
-    super.dispose();
-  }
-
-  Future<void> _delete() async {
-    if (_busy || _password.text.isEmpty) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final problem = await Account.deleteAccount(_password.text);
-    if (!mounted) return;
-    if (problem == null) return Navigator.pop(context, true);
-    setState(() {
-      _busy = false;
-      _error = problem;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: VyseColors.surface,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-    title: const Text('Delete your account?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-    content: SizedBox(
-      width: 380,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            "Your profile, friends, messages and everything synced to your account are deleted from the server. What's saved on this device stays.",
-            style: TextStyle(color: VyseColors.textDim, height: 1.35),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _password,
-            obscureText: true,
-            autofocus: true,
-            enabled: !_busy,
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) => _delete(),
-            cursorColor: VyseColors.accent,
-            decoration: InputDecoration(
-              hintText: 'Your password',
-              hintStyle: TextStyle(color: VyseColors.textFaint, fontSize: 14),
-              errorText: _error,
-            ),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(onPressed: _busy ? null : () => Navigator.pop(context, false), child: const Text('Cancel')),
-      TextButton(
-        onPressed: _busy || _password.text.isEmpty ? null : _delete,
-        child: Text(
-          _busy ? 'Deleting…' : 'Delete for good',
-          style: TextStyle(color: _busy || _password.text.isEmpty ? VyseColors.textFaint : _danger, fontWeight: FontWeight.w700),
-        ),
-      ),
-    ],
-  );
-}
+// ───────────────────────── Addons ─────────────────────────
 
 // ───────────────────────── Addons ─────────────────────────
 
@@ -3720,7 +3307,7 @@ class _AddonsTabState extends State<_AddonsTab> {
 }
 
 /// Settings → Addons → TMDB key, above Your addons: your own key from themoviedb.org, used for
-/// everything VyseTV asks TMDB instead of VyseTV's. TMDB checks it; it is kept in the keychain.
+/// everything SynapseMax asks TMDB instead of SynapseMax's. TMDB checks it; it is kept in the keychain.
 class _TmdbKeySection extends StatelessWidget {
   const _TmdbKeySection();
 
@@ -3738,13 +3325,13 @@ class _TmdbKeySection extends StatelessWidget {
       final stale = TmdbKey.stale.value;
       return _Section(
         title: 'TMDB key',
-        subtitle: "Use your own key from themoviedb.org (Settings > API) instead of VyseTV's. It stays in this device's keychain and never goes to your VyseTV account.",
+        subtitle: "Use your own key from themoviedb.org (Settings > API) instead of SynapseMax's. It stays in this device's keychain and is not uploaded to SynapseMax.",
         children: [
           _Row(
-            title: !own ? "VyseTV's key is used" : (stale ? 'Key not accepted' : 'Your key'),
+            title: !own ? "SynapseMax's key is used" : (stale ? 'Key not accepted' : 'Your key'),
             subtitle: !own
                 ? 'Add yours to use it instead'
-                : (stale ? "TMDB no longer accepts your key, so VyseTV's is used. Add a new one" : 'TMDB is asked with your key'),
+                : (stale ? "TMDB no longer accepts your key, so SynapseMax's is used. Add a new one" : 'TMDB is asked with your key'),
             trailing: own ? null : _SmallButton(label: 'Add your key', icon: Icons.key_rounded, primary: true, onTap: () => _ask(context)),
             below: !own
                 ? null
@@ -3817,7 +3404,7 @@ class _TmdbKeyDialogState extends State<_TmdbKeyDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Sign in at themoviedb.org, open Settings > API, and copy your API key or your API Read Access Token.',
+            'Open themoviedb.org, go to Settings > API, and copy your API key or API Read Access Token.',
             style: TextStyle(color: VyseColors.textDim, height: 1.35),
           ),
           const SizedBox(height: 16),
@@ -4664,7 +4251,7 @@ class _FebBoxSectionState extends State<_FebBoxSection> {
       final u = FebBox.user.value;
       return _Section(
         title: 'FebBox',
-        subtitle: "Films and shows from your own FebBox account. Its token stays in this device's keychain and never goes to your VyseTV account.",
+        subtitle: "Films and shows from your own FebBox account. Its token stays in this device's keychain and is not uploaded to SynapseMax.",
         children: [
           _Row(
             title: !on ? 'FebBox UI token' : (_stale ? 'Token not accepted' : (u == null ? 'Token saved' : 'Signed in')),
@@ -4753,7 +4340,7 @@ class _FebBoxTokenDialogState extends State<_FebBoxTokenDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Sign in at febbox.com in a browser, then copy the value of its "ui" cookie and paste it here.',
+            'Open febbox.com in a browser, copy the value of its "ui" cookie and paste it here.',
             style: TextStyle(color: VyseColors.textDim, height: 1.35),
           ),
           const SizedBox(height: 16),
@@ -5021,7 +4608,7 @@ class _DebridTabState extends State<_DebridTab> {
           if (p != null)
             _Section(
               title: '${p.label} key',
-              subtitle: "Kept in this device's keychain. It never goes to your VyseTV account.",
+              subtitle: "Kept in this device's keychain. It is not uploaded to SynapseMax.",
               children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 18),

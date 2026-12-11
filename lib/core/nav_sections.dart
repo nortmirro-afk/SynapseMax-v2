@@ -16,7 +16,7 @@ class NavItem {
   final IconData icon;
   final IconData activeIcon;
 
-  /// Text glyph used instead of an icon (Anime gets ヴ, the V in Vyse).
+  /// Text glyph used instead of an icon (Anime gets ヴ).
   final String? glyph;
 }
 
@@ -28,13 +28,12 @@ const navItems = [
   NavItem('movies', 'Movies', Icons.movie_creation_outlined, Icons.movie_creation_rounded),
   NavItem('tv', 'TV Shows', Icons.tv_outlined, Icons.tv_rounded),
   NavItem('anime', 'Anime', Icons.circle, Icons.circle, glyph: 'ヴ'),
+  NavItem('manga', 'Manga', Icons.menu_book_outlined, Icons.menu_book_rounded),
   NavItem('top', 'Top Rated', Icons.star_border_rounded, Icons.star_rounded),
-  NavItem('party', 'Party', Icons.celebration_outlined, Icons.celebration_rounded),
   NavItem('list', 'My List', Icons.bookmark_border_rounded, Icons.bookmark_rounded),
   NavItem('downloads', 'Downloads', Icons.download_outlined, Icons.download_rounded),
   NavItem('history', 'History', Icons.history_rounded, Icons.history_rounded),
   NavItem('servers', 'Servers', Icons.dns_outlined, Icons.dns_rounded),
-  NavItem('manga', 'Manga', Icons.menu_book_outlined, Icons.menu_book_rounded),
   NavItem('music', 'Music', Icons.music_note_outlined, Icons.music_note_rounded),
   NavItem('audiobooks', 'Audiobooks', Icons.headphones_outlined, Icons.headphones_rounded),
   NavItem('live', 'Live TV', Icons.live_tv_outlined, Icons.live_tv_rounded),
@@ -46,7 +45,7 @@ NavItem navItem(String id) => navItems.firstWhere((s) => s.id == id, orElse: () 
 /// Saved as ids, so a section keeps its place and its switch when a later version adds, removes
 /// or renames others.
 abstract final class NavLayout {
-  /// Fires when the order or a switch changes, here or from another device through the account.
+  /// Fires when the order or a switch changes in local settings.
   static final Listenable changes = Listenable.merge([AppSettings.navOrder, AppSettings.navOff]);
 
   static List<String> _ids(String raw) => [for (final s in raw.split(',')) if (s.trim().isNotEmpty) s.trim()];
@@ -88,7 +87,7 @@ abstract final class NavLayout {
   /// What the navbar shows, in order. Never empty: if the saved value hides everything this
   /// version has, the first section shows anyway.
   static List<NavItem> get visible {
-    final list = all, off = _ids(AppSettings.navOff.value).toSet();
+    final list = all, off = _ids(AppSettings.navOff.value).toSet()..remove('manga');
     final on = [for (final s in list) if (!off.contains(s.id)) s];
     return on.isEmpty ? [list.first] : on;
   }
@@ -102,6 +101,7 @@ abstract final class NavLayout {
 
   /// Shows or hides [s]. The last one showing stays: a navbar with nothing in it leads nowhere.
   static void setOn(NavItem s, bool on) {
+    if (s.id == 'manga' && !on) return;
     final shown = visible;
     if (on == shown.contains(s)) return;
     if (!on && shown.length == 1) return;

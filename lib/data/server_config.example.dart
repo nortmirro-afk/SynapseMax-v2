@@ -1,16 +1,10 @@
-// Where this build's own servers are.
+// Build-time configuration for SynapseMax's optional signed update feed.
 //
-// Copy this file to `server_config.dart`, next to it (git ignores that name), and fill it in.
-// The build needs the copy to exist, even if you leave both values as they are here.
+// Copy this file to server_config.dart in this folder before a local build.
+// The GitHub Actions APK workflow does this automatically.
 //
-// VyseTV's official builds talk to the author's server. Its address is not part of this
-// repository: a build of your own needs a server of your own.
+// SynapseMax has no app-account server, login, registration or cloud-profile service.
+// Leave the list empty to disable update checks until you publish a signed latest.json.
 
-/// The account server: PocketBase with the Party hooks, as `https://accounts.example.com`
-/// (no slash at the end). Left empty, the app has no accounts and no Party; everything else
-/// works.
-const accountServer = '';
-
-/// Where your signed `latest.json` is published, asked in order (see scripts/make_update.py).
-/// Left empty, the app never looks for an update.
+/// Update-feed addresses, checked in order. See scripts/make_update.py.
 const updateListAddresses = <String>[];
