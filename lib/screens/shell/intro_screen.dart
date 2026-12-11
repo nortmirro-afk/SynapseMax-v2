@@ -1,18 +1,17 @@
-import 'dart:ui' as ui;
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
-import '../../core/theme.dart';
 import '../../data/catalog/tmdb.dart';
-import 'shell.dart';
 import '../../data/profiles/profiles.dart';
 import '../profiles/profiles_page.dart' show WhoIsWatchingPage;
+import 'shell.dart';
 
-/// Boot animation: the helm fades up in the dark, the eyes draw outward like filaments, sputter,
-/// flash on, a light sweep crosses the helm, then the wordmark rises in. Everything sits on one
-/// centred column, and every glow is anchored to the eyes themselves.
+/// SynapseMax intro: the supplied pure-black, red-hexagon reveal with its supplied sound.
 class IntroScreen extends StatefulWidget {
   const IntroScreen({super.key});
 
@@ -21,48 +20,45 @@ class IntroScreen extends StatefulWidget {
 }
 
 class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStateMixin {
-  // (the boot animation plays in full everywhere: it is shown once, over nothing else)
-  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 3600), animationBehavior: AnimationBehavior.preserve);
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2350),
+    animationBehavior: AnimationBehavior.preserve,
+  );
+  final AudioPlayer _sound = AudioPlayer();
   bool _leaving = false;
-
-  Animation<double> _seg(double a, double b, [Curve curve = Curves.easeOutCubic]) =>
-      CurvedAnimation(parent: _c, curve: Interval(a, b, curve: curve));
-
-  late final _helm = _seg(0, .24);
-  late final _reveal = _seg(.22, .38, Curves.easeInOutCubic);
-  late final _power = TweenSequence([
-    TweenSequenceItem(tween: ConstantTween(.12), weight: 38), // ember while drawing
-    TweenSequenceItem(tween: Tween(begin: .12, end: .9), weight: 3),
-    TweenSequenceItem(tween: Tween(begin: .9, end: .2), weight: 3),
-    TweenSequenceItem(tween: Tween(begin: .2, end: 1.0), weight: 2),
-    TweenSequenceItem(tween: Tween(begin: 1.0, end: .45), weight: 2),
-    TweenSequenceItem(tween: Tween(begin: .45, end: 1.35), weight: 3), // catches, flares
-    TweenSequenceItem(tween: Tween(begin: 1.35, end: 1.0).chain(CurveTween(curve: Curves.easeOut)), weight: 9),
-    TweenSequenceItem(tween: ConstantTween(1.0), weight: 40),
-  ]).animate(_c);
-  late final _sweep = _seg(.54, .72, Curves.easeInOut);
-  late final _tagline = _seg(.76, .9);
-  late final _exit = _seg(.92, 1, Curves.easeInCubic);
 
   @override
   void initState() {
     super.initState();
     HomeFeed.instance.warmUp();
-    _c.forward().whenComplete(_goHome);
+    unawaited(_playIntroSound());
+    _controller.forward().whenComplete(_goHome);
+  }
+
+  Future<void> _playIntroSound() async {
+    try {
+      await _sound.setReleaseMode(ReleaseMode.stop);
+      await _sound.play(BytesSource(base64Decode(_introSoundBase64)));
+    } catch (_) {
+      // The intro still plays silently if the device audio service is unavailable.
+    }
   }
 
   void _goHome() {
     if (_leaving || !mounted) return;
     _leaving = true;
+    unawaited(_sound.stop());
     Navigator.of(context).pushReplacement(PageRouteBuilder(
-      transitionDuration: const Duration(milliseconds: 650),
-      // Who's watching? first, with two profiles or more (and asking on)
-      pageBuilder: (_, _, _) => Profiles.askNow ? WhoIsWatchingPage(atStart: true, then: () => const AppShell()) : const AppShell(),
+      transitionDuration: const Duration(milliseconds: 500),
+      pageBuilder: (_, _, _) => Profiles.askNow
+          ? WhoIsWatchingPage(atStart: true, then: () => const AppShell())
+          : const AppShell(),
       transitionsBuilder: (_, a, _, child) {
         final t = CurvedAnimation(parent: a, curve: Curves.easeOutCubic);
         return FadeTransition(
           opacity: t,
-          child: ScaleTransition(scale: Tween(begin: 1.03, end: 1.0).animate(t), child: child),
+          child: ScaleTransition(scale: Tween(begin: 1.02, end: 1.0).animate(t), child: child),
         );
       },
     ));
@@ -70,275 +66,184 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
 
   @override
   void dispose() {
-    _c.dispose();
+    _controller.dispose();
+    unawaited(_sound.dispose());
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final shortest = MediaQuery.sizeOf(context).shortestSide;
-    final markSize = (shortest * .34).clamp(140.0, 240.0);
-    final wordSize = (markSize * .24).clamp(30.0, 50.0);
-
-    return Scaffold(
-      backgroundColor: VyseColors.bg,
-      // A tap skips the intro; so does OK, Space or Back on a keyboard, a remote or a controller.
-      body: CallbackShortcuts(
-       bindings: {
-         for (final key in [
-           LogicalKeyboardKey.enter,
-           LogicalKeyboardKey.numpadEnter,
-           LogicalKeyboardKey.select,
-           LogicalKeyboardKey.gameButtonA,
-           LogicalKeyboardKey.space,
-           LogicalKeyboardKey.escape,
-           LogicalKeyboardKey.goBack,
-           LogicalKeyboardKey.browserBack,
-           LogicalKeyboardKey.gameButtonB,
-         ])
-           SingleActivator(key, includeRepeats: false): _goHome,
-       },
-       child: Focus(
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.black,
+    body: CallbackShortcuts(
+      bindings: {
+        for (final key in [
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.numpadEnter,
+          LogicalKeyboardKey.select,
+          LogicalKeyboardKey.gameButtonA,
+          LogicalKeyboardKey.space,
+          LogicalKeyboardKey.escape,
+          LogicalKeyboardKey.goBack,
+          LogicalKeyboardKey.browserBack,
+          LogicalKeyboardKey.gameButtonB,
+        ])
+          SingleActivator(key, includeRepeats: false): _goHome,
+      },
+      child: Focus(
         autofocus: true,
-        skipTraversal: true, // it only listens for those keys: nothing to put a ring on
+        skipTraversal: true,
         child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _goHome,
-        child: AnimatedBuilder(
-          animation: _c,
-          builder: (context, _) {
-            final exit = _exit.value;
-            return Opacity(
-              opacity: 1 - exit,
-              child: Transform.scale(
-                scale: 1 + exit * .06,
-                child: Center(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Opacity(
-                      opacity: _helm.value,
-                      child: Transform.translate(
-                        offset: Offset(0, 14 * (1 - _helm.value)),
-                        child: _Helm(
-                          size: markSize,
-                          reveal: _reveal.value,
-                          power: _power.value,
-                          sweep: _sweep.value,
-                        ),
-                      ),
-                    ),
-                    SizedBox(height: markSize * .14),
-                    _RisingWordmark(progress: _c.value, fontSize: wordSize),
-                    const SizedBox(height: 14),
-                    Opacity(
-                      opacity: _tagline.value,
-                      child: Transform.translate(
-                        offset: Offset(0, 6 * (1 - _tagline.value)),
-                        child: const _SpacedText('FIND YOUR NEXT OBSESSION', spacing: 3.2),
-                      ),
-                    ),
-                  ]),
+          behavior: HitTestBehavior.opaque,
+          onTap: _goHome,
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) {
+              final exit = Curves.easeInCubic.transform(
+                ((_controller.value - .92) / .08).clamp(0.0, 1.0),
+              );
+              return Opacity(
+                opacity: 1 - exit,
+                child: Transform.scale(
+                  scale: 1 + exit * .06,
+                  child: CustomPaint(
+                    painter: _SynapseIntroPainter(progress: _controller.value),
+                    child: const SizedBox.expand(),
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
-       ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
-/// Helm artwork with the eyes painted live on top, plus the light sweep.
-class _Helm extends StatelessWidget {
-  const _Helm({required this.size, required this.reveal, required this.power, required this.sweep});
-  final double size;
-  final double reveal;
-  final double power;
-  final double sweep;
+class _SynapseIntroPainter extends CustomPainter {
+  const _SynapseIntroPainter({required this.progress});
+  final double progress;
 
-  @override
-  Widget build(BuildContext context) {
-    Widget helm = SvgPicture.asset('assets/brand/vyse_helm.svg', width: size, height: size);
-    if (sweep > 0 && sweep < 1) {
-      helm = ShaderMask(
-        blendMode: BlendMode.srcATop,
-        shaderCallback: (r) => LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: const [Color(0x00FFFFFF), Color(0x44FFFFFF), Color(0x00FFFFFF)],
-          stops: const [.42, .5, .58],
-          transform: _Shift(-r.width + sweep * r.width * 3),
-        ).createShader(Offset.zero & r.size),
-        child: helm,
-      );
-    }
-    return SizedBox.square(
-      dimension: size,
-      child: CustomPaint(
-        foregroundPainter: _EyesPainter(reveal: reveal, power: power),
-        child: helm,
-      ),
-    );
-  }
-}
-
-class _Shift extends GradientTransform {
-  const _Shift(this.dx);
-  final double dx;
-  @override
-  Matrix4 transform(Rect bounds, {TextDirection? textDirection}) => Matrix4.translationValues(dx, 0, 0);
-}
-
-/// Eye blades from vyse_mark.svg (512 viewBox). Inner edge first, outer tip last.
-const _leftEye = [Offset(240, 276), Offset(236, 294), Offset(170, 272), Offset(146, 250)];
-const _rightEye = [Offset(272, 276), Offset(276, 294), Offset(342, 272), Offset(366, 250)];
-
-class _EyesPainter extends CustomPainter {
-  _EyesPainter({required this.reveal, required this.power});
-
-  /// 0..1 how far each blade has drawn out from the nose toward its tip.
-  final double reveal;
-
-  /// 0 = dark, ~0.1 = ember, 1 = lit, >1 = flash.
-  final double power;
-
-  static const _ember = Color(0xFF4A1E04);
-  static const _hot = Color(0xFFFFF6DC);
-  static const _amber = Color(0xFFFFB347);
-  static const _orange = Color(0xFFFF6A00);
-
-  Path _blade(List<Offset> pts, double s) {
-    final innerTop = pts[0], innerBottom = pts[1];
-    Offset grow(Offset p) => Offset.lerp(Offset.lerp(innerTop, innerBottom, .5)!, p, reveal)!;
-    return Path()
-      ..moveTo(innerTop.dx * s, innerTop.dy * s)
-      ..lineTo(innerBottom.dx * s, innerBottom.dy * s)
-      ..lineTo(grow(pts[2]).dx * s, grow(pts[2]).dy * s)
-      ..lineTo(grow(pts[3]).dx * s, grow(pts[3]).dy * s)
-      ..close();
-  }
+  static const _red = Color(0xFFE50914);
+  static const _white = Color(0xFFFFFFFF);
+  static const _duration = 2.35;
+  static const _easeSilk = Cubic(0.16, 1, 0.3, 1);
+  static const _easeRoll = Cubic(0.22, 1, 0.36, 1);
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (reveal <= 0) return;
-    final s = size.width / 512;
-    final lit = power.clamp(0.0, 1.0);
-    final flare = (power - 1).clamp(0.0, 1.0);
-    final center = Offset(256 * s, 274 * s);
+    canvas.drawColor(Colors.black, BlendMode.src);
+    final t = progress * _duration;
+    final unit = size.height * .88;
+    final radius = unit * .052;
+    final stroke = unit * .0068;
+    final fontSize = unit * .106;
+    final gap = unit * .034;
+    final textPainter = TextPainter(
+      text: TextSpan(
+        text: 'Synapse',
+        style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w700, color: _white, letterSpacing: -1),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final hexWidth = radius * math.sqrt(3);
+    final lockupWidth = hexWidth + gap + textPainter.width;
+    final finalHexX = (size.width - lockupWidth) / 2 + hexWidth / 2;
+    final finalTextX = finalHexX + hexWidth / 2 + gap;
+    final centerY = size.height / 2;
 
-    // wide amber bloom across the brow, anchored to the eyes
-    if (lit > .15) {
-      // Squash a circular falloff into a soft ellipse so it never shows an edge.
-      canvas.save();
-      canvas.translate(center.dx, center.dy);
-      canvas.scale(1, .32);
+    var hexX = size.width / 2;
+    var hexScale = 1.0;
+    var hexAlpha = 1.0;
+    var hexAngle = 0.0;
+
+    if (t < .03) {
+      hexAlpha = 0;
+      hexScale = 22;
+    } else if (t < .66) {
+      final p = ((t - .03) / .63).clamp(0.0, 1.0);
+      final e = _easeSilk.transform(p);
+      hexAlpha = math.min(1, p / .15);
+      hexScale = 22 * math.pow(1 / 22, e).toDouble();
+    } else if (t < 1.16) {
+      final p = ((t - .66) / .50).clamp(0.0, 1.0);
+      final e = _easeRoll.transform(p);
+      hexX = size.width / 2 + (finalHexX - size.width / 2) * e;
+      hexAngle = -math.pi * 2 * e;
+    } else {
+      hexX = finalHexX;
+      hexAngle = -math.pi * 2;
+    }
+
+    // The source animation's single expanding red pulse.
+    if (t >= .56 && t <= 1.14) {
+      final p = ((t - .56) / .58).clamp(0.0, 1.0);
+      final e = _easeSilk.transform(p);
+      final ringRadius = radius * (.95 + 1.55 * e);
+      final alpha = .65 * (1 - e);
       canvas.drawCircle(
-        Offset.zero,
-        230 * s,
+        Offset(size.width / 2, centerY),
+        ringRadius,
         Paint()
-          ..shader = ui.Gradient.radial(
-            Offset.zero,
-            230 * s,
-            [
-              const Color(0xFFFF8A1A).withValues(alpha: .22 * lit + .2 * flare),
-              const Color(0xFFFF8A1A).withValues(alpha: .07 * lit),
-              const Color(0x00FF8A1A),
-            ],
-            [0, .45, 1],
-          ),
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = unit * .0042
+          ..color = _red.withValues(alpha: alpha),
       );
+    }
+
+    // Synapse wordmark reveals only after the hexagon begins moving into its final position.
+    if (t >= .70) {
+      final p = ((t - .70) / .48).clamp(0.0, 1.0);
+      final e = _easeRoll.transform(p);
+      final slide = -unit * .035 * (1 - e);
+      final clipWidth = (textPainter.width + unit * .04) * e;
+      canvas.save();
+      canvas.clipRect(Rect.fromLTWH(finalTextX - unit * .01, centerY - fontSize, clipWidth, fontSize * 2));
+      textPainter.paint(canvas, Offset(finalTextX + slide, centerY - textPainter.height / 2 + fontSize * .04));
       canvas.restore();
     }
 
-    for (final eye in [_leftEye, _rightEye]) {
-      final path = _blade(eye, s);
-      final bounds = path.getBounds();
-      final innerIsRight = eye == _leftEye;
-
-      // soft glow halo
-      if (lit > .05) {
-        canvas.drawPath(
-          path,
-          Paint()
-            ..color = const Color(0xFFFF8A1A).withValues(alpha: (.9 * lit + .1 * flare).clamp(0, 1))
-            ..maskFilter = MaskFilter.blur(BlurStyle.normal, (10 + 10 * flare) * s),
-        );
+    if (hexAlpha > 0) {
+      final path = Path();
+      for (var i = 0; i < 6; i++) {
+        final angle = math.pi / 3 * i - math.pi / 2;
+        final point = Offset(math.cos(angle) * radius, math.sin(angle) * radius);
+        if (i == 0) {
+          path.moveTo(point.dx, point.dy);
+        } else {
+          path.lineTo(point.dx, point.dy);
+        }
       }
-
-      // the blade: white-hot at the nose, burning out to orange at the tip
-      final inner = Color.lerp(_ember, _hot, lit)!;
-      final mid = Color.lerp(_ember, _amber, lit)!;
-      final outer = Color.lerp(_ember, _orange, lit)!;
+      path.close();
+      canvas.save();
+      canvas.translate(hexX, centerY);
+      canvas.scale(hexScale, hexScale);
+      canvas.rotate(hexAngle);
       canvas.drawPath(
         path,
         Paint()
-          ..shader = ui.Gradient.linear(
-            innerIsRight ? bounds.centerRight : bounds.centerLeft,
-            innerIsRight ? bounds.centerLeft : bounds.centerRight,
-            [inner, mid, outer],
-            [0, .4, 1],
-          ),
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke * 2.2
+          ..strokeJoin = StrokeJoin.round
+          ..color = _red.withValues(alpha: .28)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, stroke * 2.4),
       );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke
+          ..strokeJoin = StrokeJoin.round
+          ..color = _red.withValues(alpha: hexAlpha),
+      );
+      canvas.restore();
     }
   }
 
   @override
-  bool shouldRepaint(_EyesPainter old) => old.reveal != reveal || old.power != power;
+  bool shouldRepaint(covariant _SynapseIntroPainter oldDelegate) => oldDelegate.progress != progress;
 }
 
-class _RisingWordmark extends StatelessWidget {
-  const _RisingWordmark({required this.progress, required this.fontSize});
-  final double progress;
-  final double fontSize;
+const String _introSoundBase64 = '''
+SUQzBAAAAAAAa1RJVDIAAAAcAAADVGlrVG9rIEVuZGluZyBTb3VuZCBFZmZlY3QAVFhYWAAAABkAAANjb21tZW50AHlvdXR1YmUybXAzLm5ldABUU1NFAAAADgAAA0xhdmY2MS43LjEwMwAAAAAAAAAAAAAA//NwAAAAAAAAAAAAAAAAAAAAAAAASW5mbwAAAA8AAABAAAAn5QAIDAwQFBQYHBwgIyMnJysvLzM3Nzs/P0NHR0tLT1NTV1paXmJiZmZqbm5ydnZ6fn6ChoaKio6RkZWZmZ2hoaWlqa2tsbW1ub29wcXFyMjM0NDU2Njc4ODk5Ojs7PD09Pj8/P8AAAAATGF2YzYxLjE5AAAAAAAAAAAAAAAAJAO/AAAAAAAAJ+UWtOv0AAAAAAD/82BkAAn8vwAApCQAgAADSAFAAADQUBoAoAoCwPKQgUFEqXdErd3e/CEECBiEJz3////+c//CH/nNGjQIECBAKBQKBQCYJisVisVisVk4oFAoJECBAgYRo0bcw//gAAABh4//HgwARKLBKLRaJRaLQKAP9NJCk8GQ2gf/h+LgcGGIv9WyhOQKOsu4/j0LgAOmBv4GDC8Zguk+BmT/82JkNxIBKVkvzVABAAADSAGAAABoXUgOCeLjJQiAuAMGEkAkGF/fmJPk+YGhGhjQZoiQ+f6CbpqZhXSfIsLUWiPFy/9NzdBqd1FYiRuVCQRImXv//++0pkwZFQvmaZggZLC///gwBSQGAoaHGgBiU5JJdwACBA7MrMAFzDRUyADTkIgR0GHubFZXHZZUu25FveWWHc/8dQnmwaGU//NiZC8LiHVc3+2MAQjw1iABwUgAejgITYkexSpZjih17ULi5hKj3CZE7ERosFB4Kv1PaNGyx7qEtSAEBg7iWmoGv///5jhn2l3hQDAN1ekBJcoefXJ0hQwUDHHBEP7uA+UOB84fDQADE3Z1O19UI0uw1DSWZLMTEWcwRiBAAcDOCzMK0AwKgzGBmMlgQBD4xQAQECRABsC/yG7VFP/zYmQ3D9iLMAd7jB6H2NJEAACS4M11ua19GqbSVmGdq0NZXdUcOQSVkstfR9lw+j60PU4MqElpIjofah1z/rfcdjpDpthfx0FSgR/0BkJMWNDmrG/fzFvrm+zvy1c4gnBoECJNHUGDI+o05tmR+YKBxupobORWTSY/Y43VC/ADEcWxN2YlwzEgQzPlSSMEYFQwdRiDB+DkMDkBUxD/82BkIA20zzYKeyMrCFjGMAACXuDgCj38O8EwVBINVR1n4WlDq0YcZ7Aj0yiG4xL6O9XvUNgOMFcNUMSwlgzsbWHN5zhwqVL3EbffXh4I2P8m4RHTJhJIcLAUyHEFhzfZaLfwIRojOZGjijNpypBFrMVHTVtLFBVxA8ew6Wiwf1/qHB5Bc2MHyBKTQ6gJgwloEBMhiEgTAiAAMwX/82JkGAxY0TAcf4MYiEi9/AAAWMCcF3NqLgweGjqhKGkwAA0EBUMCAhA5c1W51XMsZ4RIBARaiQ6AlpkRyq2MzoUOw1I5V7hjq7BVNRK9c///qnzyl6rHQeDJLS/ruJvFLKYyCYfwOjkDpmQB2HofmAbFNFkI3FHkvLQm6HTv2ypRhlDgUdX0QumRMh0xwx4sCYRKAyGLtCkpymYJ//NiZBwNLH8eBH+mHAbIAXgCAAAAid2550YRpEM5tsRRhmFJkmD5hACxgQDhgOAa2ysAGcN47i9X2hqd6/z5w9CaWKSYBEAVvnN5Is1X1Ft1tRtc4tNHQG5Sn0ZnL+sGR/0o///////+a/6/6JVnCVAVICpkJIAQsa/+syEqAGTktu2wAAg3xgxHmAxubcaS8TCpGLyjgreqIp45jf/zYmQfDnTVTN9xJj2AAANIAAAAAFk6quIL2mUaTBGZCYgcF0Q4I2hWsYIx4UCETgERBguPABoWCIEJWQRTjLe2+99hnsqD6QPQJ0gDpEDUxdIHrQNTMSIOmVKchE/N/f9kIkLI0kwcRSUKltMhvEw+f0BTE8RqOUhs8xbg4DCMMnMgMDyiA884MFXzkjVvh4wfAuxDzOIaKGIUUeb/82BkMw0U0Swce2gWgAADSAAAAAD4POKCE82Iw0aa49Sh9qsWKjWo0pmimsmHGSdzvIwYfMxqw+MchBorE0al1DdLWTQ3hoqGwEpZbgMH1GfjXNQHAwV8JgNE7DUTCawCowDYOQMby2MXaABwGlUzR5HSAECYjUqAEBNOteTPvUbBdePnppinN8JK1A+3XrVGtyCSKtmrjXpOfQ3/82JkUQx0tygcf6kYCMjptAAI8QHpdxWGVCGUWlUklfOqx7Ayom3hzf////p2RhFA7cQfhVdTIaEEMMJywRClA9UkznRS+phHSIIR23QYjKo5/8l3GDuryYmrZRg+homGUTGBDCa1uIc1CBeiQeMABAaCDfEwLljsT8s+YnB5Zos4W1xJQT5B2sCGKB083SNUo08y2vMSi1wJYiJv//NiZFILfLssLHuIGAgo5dAAAHLhS7k2oWMYMo9Bt+WrKsaCb5uIP3SrcHji4wKLE3B/4PlFpmg5yaBbdMbV2hGakBhS2bnoiTsYnwYh/qCemNwAyZLZTg8JaYngEI8E8ZQ+dtOYAwNSUAaaz2QDWhW4nWK54c4hYeyajUioZ0iRZvb/t4ewaseI7Xnc1HWbyd6Lu/Hrb92SkAsPF//zYmRdC1ixKix7RiaJSNHcAAPYhWlSdncOAHwNsLHDtUIB6DcrDoHZuS0bmwOURpV6klIaxU7LAZqWmC3hubE4txgJrpGXiwCYSQjBlLDymHSYcJihigpmQGEYVBRgAEEwsLRuA5bbU8HUk5lh5ZwENvGMSAidVFzi2dtq+3dptovcuu769vWenp/G5+bzJdlPqggCAYhi+jcN2Fj/82BkZQxEuSwse4YYCQC6FAAAWEGxDEuiHCRmSYEgkKF9bPqboXAcOH2z9IcOdr/mWzkMfhOqAHtl22/wABoGvm4l0YgFhy81BgcAxeWoYABb7PNCJmQ2aWGodedFdTBurQ10OGz6Dlrsp+KlziNaSKQ0+biyxlsQ83kIjm+onFLqRrZ04/JGeekupFytOlep1t0xvIMaI/gzulf/82JkZRGI707frjwBh1C6YFFFGADJnESHNZ4n5293Eb3S06ftj1/NLV28ltEc3kN5CQisJ43wtTOcFIPAOsPnpQjT1IgORXZ8j5l+8itncGYQWcQWGK/7VIo504xIOGAAEwEiAoBBqGUEsFsGGQC/bMVL6Euapg6g4zQLfmbuYn4H9FieKGq8DaEkDkWBqI9kcYVqWEAIOq2NCzoZ//NiZEMNxNNEAM48ABLxvqGVi1AAq4gq3/q+Oxud7VvXGc+3//ZNUfsaFseP///////+z7iCd6f/+hD///5exAAHf2P3gAQYYH71RE/wcEiCZkotDwPCMx0QQ4XYX6EZ2aDWKg0HWua2CALB4FRj20RskPBoY///PPcgMmf//ox5AzZP//fQ///+cAeEt1cbLl9nqKphJiFz/RKPPv/zYmQRCWSnXADtMACOeOLIAdh4ALK4csOXQxCRxnCjxm4AHng6B/UxytQ4lpaOYjc5WrDxfBX5nPP9X/O/nTCxfut8znTS9bQLHsV7/odv/yx1prwymK1cN8rS21c7nnrvMZp922JKR8WJZ1Hg+az+iyutx7zfX97LUUGXEygcAS6cY06zjH/oUFBkAQTbcCkbHJpbDNWrFQLlI5f/82BkFAm4wWMfYMVIDgDixe7BhHBr+XeRUiFzaNXpSSKDZormV9mnYSMpTc3wZ3mOUjKrUf1/US+6vmxc1KnKmhvThn5D8jo1cLuUFIo4AQB0EA/WWWsreQiRTuNLtjTira8bzbi1paiE/V9wEGxCM7eowWj0jb6EzeQMcF5UhDAy0n5avDjpxSNBYaloJ9Fpw0tmc4UwG+sAA2h3iI/wBptFIGRKXyH3hrrKBmRA4ICVBmAtECloblVwrTrqOts9mCYQFckvfvUAAWhpZ4/4AAANZkpkyZDG//tEZP4BkdYYUWu6SEoWgWoPAC9TBthTR69sYeg6BSd0AAyUj1RI3BgGkcWDUummrHeNhjwiUTCoMgQ3TlsnFRGo96rqtcJcnUABKcu2/yOfIrw1z0JzGMEtMN8Bg6T8wYgva+a7H0Z61parJmCJFrkaqu1ky3VY1SMDbEDUnC5EZuRoj48JYrGocRGDYPwoEMUB0JJGIh+sbtWchgZXOvrFm0jElaoA//tEZPSBscUQUFPbSEoR4WnNACNRBqxFPa9swagNgGUAAAAEBZhHaI++AAANlUaszkCRj1dQ5orMnLFMRkCYUl+zJdzuvtZxgnCmSIpJEdIgwSfJ197qZzUUJkvSuUy/93UAAJQsPD/4A2AgCjRLEhMRQKcwXQTgKBKSAChwCT2q4cCAGswPLZmWP9DeimDQb5mXvqN7aKgEoB3XUwAWbt38z6zbvwAA//s0ZPSB8eEYz2vbMEoAAA/wAAABBjBJQe9sYaAAAD/AAAAEAAAAVhQKCD8YJfsyOIoFCDbsSKNkwWHJEoYzNyWTWsDwMASCZSb/IJsH7rc2beN7jwAFTMz6n5npnQAAAAADOcUDAoETpwFSYGDDoHYsEDdaIgq8weAeKJxN7Fn8gWfDsxHCOm8WL5GpSpKT//s0ZPOB8ZgOz/vbMFgAAA/wAAABBfA5Qe9tgOAAAD/AAAAEocoABE7c6p2q6a0AAAAAAz2D8wNAo5fBoeC4w5BSlEg9pR4IdGD4PM3L0utL2WwNcQhp+gsT4N4QpFDKAAEWezMypq6ygAAAAADWJULIn4BWUCE0ESYaGhF0mD2Jh4BwgtU8cOOk/N0HhBCr//tUZPgB8awOT/vbSEoAAA/wAAABC5SDN69pg+gAAD/AAAAEmVG+y1RUVni5CgAIAAAH/pRVAAOtz9rtrbntAAAAAAOKH8wuBjbIKRaMag7MWEOI8VZcYjBD9p/sEbd9Z7xOkipvY0vK3b8jkGqRbMAAz53deVeXl0AAAAAAaTHCDp1
+''';
 
-  static const _letters = ['V', 'y', 's', 'e', 'T', 'V'];
-
-  @override
-  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-        for (var i = 0; i < _letters.length; i++)
-          Builder(builder: (_) {
-            final start = .58 + i * .035;
-            final t = Curves.easeOutCubic.transform(((progress - start) / .14).clamp(0.0, 1.0));
-            final tv = i >= 4;
-            return Opacity(
-              opacity: t,
-              child: Transform.translate(
-                offset: Offset(0, fontSize * .45 * (1 - t)),
-                child: Text(
-                  _letters[i],
-                  style: TextStyle(
-                    fontSize: fontSize,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -.5,
-                    height: 1,
-                    color: tv ? VyseColors.accent : VyseColors.text,
-                    shadows: tv ? [Shadow(color: VyseColors.accentHot.withValues(alpha: .5 * t), blurRadius: 20)] : null,
-                  ),
-                ),
-              ),
-            );
-          }),
-      ]);
-}
-
-/// Letter-spaced text that stays optically centred (Flutter adds the spacing after the last glyph too).
-class _SpacedText extends StatelessWidget {
-  const _SpacedText(this.text, {required this.spacing});
-  final String text;
-  final double spacing;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.only(left: spacing),
-        child: Text(
-          text,
-          style: TextStyle(
-            color: VyseColors.textFaint,
-            fontSize: 11.5,
-            letterSpacing: spacing,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      );
-}
