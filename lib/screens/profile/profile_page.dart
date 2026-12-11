@@ -80,6 +80,8 @@ import 'usenet_tuner_dialog.dart' show showConnectionTuner;
 
 part 'usenet_settings.dart';
 
+void dismissKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
+
 Color get _card => VyseColors.surface;
 const _danger = Color(0xFFF26B6B);
 

@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:pocketbase/pocketbase.dart';
 
+/// Optional server-backed helpers are disabled in the standalone SynapseMax build.
+const String accountServer = '';
+
 class AccountUser {
   const AccountUser({
     required this.id,
@@ -48,6 +51,7 @@ abstract final class Account {
 
   static bool get signedIn => false;
   static Future<void> refresh() async {}
+  static Future<void> reload() async {}
   static Future<void> updateProfile(Map<String, dynamic> body) async {}
   static String describe(Object error, {bool signingIn = false}) => 'This service is unavailable.';
 }
