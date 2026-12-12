@@ -1,25 +1,12 @@
 import 'dart:async';
 
 import 'core/accent.dart';
-import 'data/account/account.dart';
-import 'data/account/account_sync.dart';
 import 'data/sources/addons.dart' show Addons;
 import 'data/sources/badges.dart' show Badges;
-import 'data/audiobooks/audiobook_player.dart' show AudiobookPlayer;
 import 'data/discord/discord_presence.dart' show DiscordPresence;
 import 'data/playback/now_playing.dart';
 import 'data/manga/manga_library.dart' show MangaFavorites, MangaHistory;
 import 'data/manga/sites/site_list.dart' show MangaSites;
-import 'data/party/alerts.dart' show PartyAlerts;
-import 'data/party/dms.dart' show Dms;
-import 'data/party/friends.dart' show Friends;
-import 'data/party/party.dart' show PartyPresence;
-import 'data/party/party_live.dart' show PartyLive;
-import 'data/party/party_music.dart' show PartyMusic;
-import 'data/party/lounges.dart' show Lounges;
-import 'data/party/rooms.dart' show Rooms;
-import 'data/party/voice.dart' show Voice;
-import 'data/party/watch_party.dart' show WatchParty;
 import 'data/app_settings.dart';
 import 'data/net.dart' show EncryptedDns;
 import 'data/catalog/tmdb.dart' show MyList;
@@ -129,59 +116,10 @@ Future<void> main() async {
     TmdbKey.initialize(), // (your own TMDB key, from the keychain: TMDB is asked with it)
     // Usenet: your providers and indexers (keychain), what releases did; no engine unless kept warm
     Usenet.initialize(),
-    Account.initialize(),
   ]);
-  PartyPresence.start();
-  Friends.start();
-  Dms.start();
-  Rooms.start();
-  Lounges.start();
-  Voice.start();
-  WatchParty.start();
-  PartyMusic.start();
-  // music and audiobooks in the media notification and on the lock screen (phones and tablets)
+  // SynapseMax is local-first: account, chat, voice and watch-party services are not started.
+  // Media notifications remain available for local playback.
   NowPlaying.start();
-  PartyLive.start();
-  unawaited(PartyAlerts.start());
-  await AccountSync.initialize([
-    SyncSource(
-      kind: 'progress',
-      snapshot: WatchProgress.syncSnapshot,
-      apply: WatchProgress.syncApply,
-      changes: WatchProgress.entries,
-      timeOf: (d) => (d['u'] as num?)?.toInt(),
-      merge: WatchProgress.syncMerge,
-    ),
-    SyncSource(
-      kind: 'mylist',
-      snapshot: MyList.syncSnapshot,
-      apply: MyList.syncApply,
-      changes: MyList.items,
-      timeOf: (d) => (d['a'] as num?)?.toInt(),
-    ),
-    SyncSource(
-      kind: 'settings',
-      snapshot: AppSettings.syncSnapshot,
-      apply: AppSettings.syncApply,
-      changes: AppSettings.anySynced,
-      remoteWinsFirst: true,
-    ),
-    SyncSource(kind: 'manga_fav', snapshot: MangaFavorites.syncSnapshot, apply: MangaFavorites.syncApply, changes: MangaFavorites.items),
-    SyncSource(
-      kind: 'manga_read',
-      snapshot: MangaHistory.syncSnapshot,
-      apply: MangaHistory.syncApply,
-      changes: MangaHistory.revision,
-      timeOf: (d) => (d['t'] as num?)?.toInt(),
-    ),
-    SyncSource(
-      kind: 'audiobooks',
-      snapshot: AudiobookPlayer.syncSnapshot,
-      apply: AudiobookPlayer.syncApply,
-      changes: AudiobookPlayer.syncRevision,
-    ),
-    ...MusicLibrary.syncSources,
-  ]);
   // Trakt, Simkl, AniList: sign-ins on this device, and updates still waiting to go out
   unawaited(TrackerHub.initialize());
 
@@ -213,7 +151,7 @@ Future<void> main() async {
   if (isDesktopNative) {
     await windowManager.ensureInitialized();
     final options = WindowOptions(
-      title: 'VyseTV',
+      title: 'SynapseMax',
       size: const Size(1440, 900),
       minimumSize: const Size(400, 640),
       center: true,
