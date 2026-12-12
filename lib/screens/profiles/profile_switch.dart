@@ -1,11 +1,7 @@
-// Changing profile while VyseTV runs (the user, 2026-12-04: "why do we need an app restart? can
-// we make it not restart and smooth"). What plays stops, syncing pauses, the profile's data is
-// put in place (data/profiles/profiles.dart), every part of the app that keeps its data in
-// memory reads it again, and the account it is signed in with takes over. The pages are then
-// built afresh by the caller (Home, for the new profile).
+// Switches between device-local profiles without restarting the app. Playback stops and each
+// local library is reloaded for the selected profile.
 
 import 'dart:async';
-
 
 import '../../data/app_settings.dart';
 import '../../data/audiobooks/audiobook_player.dart';
@@ -32,8 +28,7 @@ Future<void> switchProfile(String id) async {
     AudiobookPlayer.stopIfAny().catchError((Object _) {}),
   ]);
   await Profiles.swapTo(id);
-  try {
-    AppSettings.reload();
+  AppSettings.reload();
     await Future.wait([
       WatchProgress.reload(),
       UpNext.reload(),
@@ -46,7 +41,5 @@ Future<void> switchProfile(String id) async {
       TrackerHub.reload(),
     ].map((f) => f.catchError((Object _) {})));
     MangaHistory.reload();
-  } finally {
-    // Profile data remains local; no remote account sync is resumed.
-  }
+}
 }
