@@ -29,17 +29,16 @@ Future<void> switchProfile(String id) async {
   ]);
   await Profiles.swapTo(id);
   AppSettings.reload();
-    await Future.wait([
-      WatchProgress.reload(),
-      UpNext.reload(),
-      MyList.reload(),
-      MusicLibrary.reload(),
-      MangaFavorites.reload(),
-      MangaSites.reload(),
-      LiveFavorites.reload(),
-      AudiobookPlayer.reloadRecents(),
-      TrackerHub.reload(),
-    ].map((f) => f.catchError((Object _) {})));
-    MangaHistory.reload();
-}
+  await Future.wait([
+    WatchProgress.reload(),
+    UpNext.reload(),
+    MyList.reload(),
+    MusicLibrary.reload(),
+    MangaFavorites.reload(),
+    MangaSites.reload(),
+    LiveFavorites.reload(),
+    AudiobookPlayer.reloadRecents(),
+    TrackerHub.reload(),
+  ].map((f) => f.catchError((Object _) {})));
+  MangaHistory.reload();
 }
