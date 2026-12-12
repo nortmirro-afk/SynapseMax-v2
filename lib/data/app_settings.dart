@@ -25,7 +25,7 @@ class AppTheme {
 const appThemes = [
   // VyseTV's own: amber on deep navy, a violet haze. In the Solid style: your system's colours
   // (Material You), or monochrome like the logo, and on a TV the logo's white on dark.
-  AppTheme('vyse', 'Vyse', 'Amber light, violet haze', Color(0xFFFFA53A), glow: false, solidColor: Color(0xFFF1F1F1), solidBlurb: 'Your system colours, or monochrome like the logo'),
+  AppTheme('synapse', 'SynapseMax', 'Red on graphite', Color(0xFFE32636), glow: false, solidColor: Color(0xFFF1F1F1), solidBlurb: 'Monochrome interface with a red accent'),
   AppTheme('crimson', 'Crimson', 'Low red glow, like a cinema', Color(0xFFE5383B)),
   AppTheme('abyss', 'Abyss', 'Deep navy, blue haze', Color(0xFF3B82F6)),
   AppTheme('amber', 'Amber', 'Warm gold undertones', Color(0xFFF59E0B)),
@@ -57,7 +57,7 @@ class AppSettings {
   static final avatarLabel = Setting<String?>('profile.avatarLabel', null);
 
   // Appearance
-  static final themeId = Setting<String>('look.theme', 'vyse');
+  static final themeId = Setting<String>('look.theme', 'synapse');
   static AppTheme get theme => appThemes.firstWhere((t) => t.id == themeId.value, orElse: () => appThemes.first);
 
   /// Dark (the default), light, or as the system is: 'dark', 'light' or 'system'. A TV is always
@@ -67,7 +67,7 @@ class AppSettings {
   /// How a theme colours the app: 'glow' (VyseTV's own: deep navy, the theme's colour in the
   /// accents and as a light glowing behind the pages) or 'solid' (the whole app in the theme's
   /// colours, Material You's tones, no glow).
-  static final themeStyle = Setting<String>('look.style', 'glow');
+  static final themeStyle = Setting<String>('look.style', 'solid');
   static bool get solidStyle => themeStyle.value == 'solid';
 
   /// A phone's navbar: 'slide' (every section in a bar that slides sideways) or 'more' (the
@@ -83,7 +83,7 @@ class AppSettings {
   static final navOrder = Setting<String>('look.navOrder', '');
   // Keep the first release focused on films, series and anime. The other sections remain
   // available in Settings → Appearance → Navigation; only their initial visibility changes.
-  static const defaultNavOff = 'party,manga,music,audiobooks,live';
+  static const defaultNavOff = 'music,audiobooks,live';
   static final navOff = Setting<String>('look.navOff', defaultNavOff);
 
   /// Home (Settings > Appearance > Home). Read through HomeLook (screens/home/home_look.dart).
