@@ -45,6 +45,7 @@ import 'core/platform/tv_secrets.dart';
 import 'core/platform/webos_window.dart';
 import 'screens/home/up_next.dart' show UpNext;
 import 'screens/shell/shell.dart';
+import 'screens/shell/intro_screen.dart';
 import 'data/profiles/profiles.dart';
 import 'widgets/section_chrome.dart' show NetImage;
 import 'services/iptv/iptv_settings.dart';
@@ -181,9 +182,9 @@ Future<void> main() async {
 }
 
 class VyseApp extends StatelessWidget {
-  const VyseApp({super.key, this.home = const AppShell()});
+  const VyseApp({super.key, this.home = const IntroScreen()});
 
-  /// Open directly on the app shell. The intro animation is intentionally disabled for now.
+  /// Open with the SynapseMax mark animation before the local profile picker and app shell.
   final Widget home;
 
   // InputModeTracker knows whether a remote (or the keyboard's arrows) or a pointer is in
