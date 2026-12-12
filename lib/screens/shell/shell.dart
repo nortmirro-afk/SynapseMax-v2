@@ -88,7 +88,6 @@ Widget _tabRoot(NavItem item) => switch (item.id) {
           subtitle: 'The highest-rated titles of all time',
           initial: DiscoverQuery(sort: SortBy.topRated),
         ),
-      'party' => const PartyPage(),
       'list' => const MyListPage(),
       'downloads' => const DownloadsPage(),
       'history' => const HistoryPage(),
@@ -141,11 +140,6 @@ class _AppShellState extends State<AppShell> {
   /// Settings pages open inside the section on screen (they live in its navigator).
   int _settingsOpen = 0;
   bool _railOpen = false;
-  StreamSubscription<(String, DmMessage)>? _dms;
-  StreamSubscription<ReplyNotice>? _replies;
-  StreamSubscription<String>? _p2pAsks;
-  WatchState? _lastWatch;
-  Set<String>? _requests; // who had asked to be friends, as of the last update
 
   /// Someone new asked to be friends (the first load only notes who's already waiting).
   /// A newer version turned up (the check runs by itself after start-up): the update box comes
@@ -169,43 +163,6 @@ class _AppShellState extends State<AppShell> {
     // (a frame is asked for: on a still screen none may come until a key is pressed, and the box
     // would then come up under that key press instead of now)
     WidgetsBinding.instance.scheduleFrame();
-  }
-
-  void _friendsChanged() {
-    final lists = Friends.lists.value;
-    if (identical(lists, FriendLists.empty)) {
-      _requests = null; // signed out, or another account
-      return;
-    }
-    final was = _requests;
-    _requests = {for (final p in lists.incoming) p.id};
-    if (was == null || !mounted || Account.user.value?.statusMode == 'dnd') return;
-    final fresh = [for (final p in lists.incoming) if (!was.contains(p.id)) p];
-    if (fresh.isEmpty) return;
-    showToast(
-      context,
-      Text(
-        fresh.length == 1 ? '${fresh.first.name} sent you a friend request' : '${fresh.length} new friend requests',
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-      ),
-      icon: Icons.person_add_alt_1_rounded,
-    );
-  }
-
-  /// The host started something in your room: say so (unless you're already watching).
-  void _watchChanged() {
-    final s = WatchParty.state.value, was = _lastWatch;
-    _lastWatch = s;
-    if (s == null || s.mine || WatchParty.playerOpen > 0 || s.sameTitle(was) || !mounted) return;
-    if (s.isMusic && (was?.isMusic == true || PartyMusic.listening.value)) return; // said once, not every song
-    showToast(
-      context,
-      Text(
-        s.isMusic ? 'Music is on in your room. Open the room to listen along.' : '${s.media.title} is on in your room. Open the room to watch together.',
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-      ),
-      icon: Icons.groups_rounded,
-    );
   }
 
   // ── D-pad: the shell's three regions (see lib/dpad/dpad_traversal.dart) ──
@@ -284,13 +241,6 @@ class _AppShellState extends State<AppShell> {
     DiscordStatus.section.value = _current; // ("Browsing Home" on a computer's Discord status)
     // the minimized player and the floating chat live over every page from here on
     WidgetsBinding.instance.addPostFrameCallback((_) => FloatingLayer.attach());
-    WatchParty.state.addListener(_watchChanged);
-    // the room's host wants to play a torrent together: P2P streaming is off here, so ask
-    _p2pAsks = WatchParty.p2pAsks.listen((who) async {
-      if (!mounted) return;
-      unawaited(WatchParty.replyP2p(Debrid.active || await allowP2p(context, who: who)));
-    });
-    Friends.lists.addListener(_friendsChanged);
     NavLayout.changes.addListener(_layoutChanged);
     hideBottomBar.addListener(_barAsked);
     // (to the navbar entry it was entered from, which the navbar remembers)
@@ -298,71 +248,6 @@ class _AppShellState extends State<AppShell> {
     Updater.instance.addListener(_updateChanged);
     unawaited(Updater.instance.initialize());
     if (AppleTv.isTv) FocusManager.instance.addListener(_menuToSystem);
-    // a tapped notification: the conversation, or the room, in the Party tab (also when the
-    // navbar hides Party: it opens anyway, with nothing lit in the bar)
-    PartyAlerts.onOpen = (target) {
-      if (!mounted) return;
-      if (_current != 'party') _go('party');
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final nav = _nav('party').currentState;
-        if (nav == null) return;
-        if (target == 'room') {
-          openRoom(nav);
-        } else if (target.startsWith('lounge:')) {
-          final id = target.substring(7);
-          final l = [...Lounges.mine.value, ...Lounges.official.value].where((l) => l.id == id).firstOrNull;
-          openLounge(nav, l ?? Lounge(id: id, name: 'Lounge'));
-        } else if (target.startsWith('dm:')) {
-          final p = Dms.threads.value.where((t) => t.partner.id == target.substring(3)).firstOrNull?.partner;
-          if (p != null && Dms.openWith != p.id) openDm(nav, p);
-        }
-      });
-    };
-    // someone replied to you, in a lounge that isn't on screen or in your room while its chat isn't
-    _replies = Lounges.notices.listen((n) {
-      final m = n.message;
-      if (!mounted || Account.user.value?.statusMode == 'dnd' || PartyMutes.has(m.user)) return;
-      if (n.kind == 'lounge' && Lounges.openId == n.placeId) return;
-      if (n.kind == 'room' && PartyAlerts.roomChatsOpen > 0) return;
-      showToast(
-        context,
-        Text.rich(
-          TextSpan(children: [
-            TextSpan(text: '${m.name} replied in ${n.placeName}  ', style: const TextStyle(fontWeight: FontWeight.w800)),
-            TextSpan(text: m.body.replaceAll('\n', ' '), style: TextStyle(color: VyseColors.textDim)),
-          ]),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 13, color: VyseColors.text),
-        ),
-        icon: Icons.reply_rounded,
-        onTap: () => PartyAlerts.onOpen?.call(n.kind == 'lounge' ? 'lounge:${n.placeId}' : 'room'),
-      );
-    });
-    // a DM arriving while its chat isn't open (and not on Do not disturb)
-    _dms = Dms.events.listen((ev) {
-      final (action, m) = ev;
-      if (action != 'create' || m.mine || Dms.openWith == m.sender || Account.user.value?.statusMode == 'dnd' || PartyMutes.has(m.sender) || !mounted) {
-        return;
-      }
-      final from = Dms.threads.value.where((t) => t.partner.id == m.sender).firstOrNull?.partner;
-      final who = from?.name ?? 'A friend';
-      showToast(
-        context,
-        Text.rich(
-          TextSpan(children: [
-            TextSpan(text: '$who  ', style: const TextStyle(fontWeight: FontWeight.w800)),
-            TextSpan(text: m.body.replaceAll('\n', ' '), style: TextStyle(color: VyseColors.textDim)),
-          ]),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 13, color: VyseColors.text),
-        ),
-        icon: Icons.chat_bubble_rounded,
-        // pressing it opens their chat in a small window that stays over whatever you're doing
-        onTap: from == null ? null : () => MiniChat.open(from),
-      );
-    });
   }
 
   @override
@@ -370,8 +255,6 @@ class _AppShellState extends State<AppShell> {
     if (_live == this) _live = null;
     FloatingLayer.onLeave = null;
     FloatingLayer.detach();
-    WatchParty.state.removeListener(_watchChanged);
-    Friends.lists.removeListener(_friendsChanged);
     NavLayout.changes.removeListener(_layoutChanged);
     hideBottomBar.removeListener(_barAsked);
     Updater.instance.removeListener(_updateChanged);
@@ -379,9 +262,6 @@ class _AppShellState extends State<AppShell> {
       FocusManager.instance.removeListener(_menuToSystem);
       AppleTv.setMenuToSystem(false);
     }
-    _dms?.cancel();
-    _replies?.cancel();
-    _p2pAsks?.cancel();
     _navRegion.dispose();
     _pageRegion.dispose();
     _windowRegion.dispose();
@@ -698,61 +578,11 @@ class _AppShellState extends State<AppShell> {
           ),
         if (isDesktopNative) Positioned(top: 0, left: 0, right: 0, child: DpadRegion(node: _windowRegion, child: const WindowBar())),
         // who's in your room's call, on every page
-        Positioned(top: Layout.windowChrome(context) + 10, right: phone ? 12 : 18, child: _VoiceDots(onTap: () => PartyAlerts.onOpen?.call('room'))),
         ],
       ]),
       ),
     );
   }
-}
-
-/// Everyone in your room's voice call, as small faces at the top right of every page; a green
-/// ring while they talk. Tapping opens the room.
-class _VoiceDots extends StatelessWidget {
-  const _VoiceDots({required this.onTap});
-  final VoidCallback onTap;
-
-  static const _green = Color(0xFF3DDC97);
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([Voice.state, Voice.inCall, Voice.speaking, Rooms.mine]),
-    builder: (context, _) {
-      final members = Rooms.mine.value?.members ?? const <RoomMember>[];
-      final call = Voice.inCall.value, talking = Voice.speaking.value;
-      final people = [for (final m in members) if (call.containsKey(m.id)) m];
-      if (Voice.state.value != VoiceState.on || people.isEmpty) return const SizedBox.shrink();
-      final shown = people.take(6).toList();
-      return Pressable(
-        tooltip: 'Open the room',
-        onTap: onTap,
-        builder: (context, hovered, _) => Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(color: Colors.black.withValues(alpha: hovered ? .7 : .5), borderRadius: BorderRadius.circular(20)),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final m in shown)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 1.5),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 120),
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: talking.contains(m.id) ? _green : Colors.transparent, width: 2)),
-                    child: PartyAvatar(url: m.avatarUrl, name: m.name, size: 24),
-                  ),
-                ),
-              if (people.length > shown.length)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Text('+${people.length - shown.length}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                ),
-            ],
-          ),
-        ),
-      );
-    },
-  );
 }
 
 /// The Appearance theme's light, laid softly over the top of every page.
