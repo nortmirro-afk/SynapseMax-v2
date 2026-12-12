@@ -1525,7 +1525,7 @@ class _UField extends StatelessWidget {
         inputFormatters: [...?formatters, if (maxLength != null) LengthLimitingTextInputFormatter(maxLength)],
         textInputAction: last ? TextInputAction.done : TextInputAction.next,
         onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
-        onTapOutside: dismissKeyboard,
+        onTapOutside: (_) => dismissKeyboard(),
         style: const TextStyle(fontSize: 14.5),
         cursorColor: VyseColors.accent,
         decoration: InputDecoration(
@@ -1992,7 +1992,7 @@ class _UUserAgentDialogState extends State<_UUserAgentDialog> {
                 if (_error != null) setState(() => _error = null);
               },
               onSubmitted: (_) => _save(),
-              onTapOutside: dismissKeyboard,
+              onTapOutside: (_) => dismissKeyboard(),
               cursorColor: VyseColors.accent,
               style: const TextStyle(fontSize: 14),
               decoration: InputDecoration(
