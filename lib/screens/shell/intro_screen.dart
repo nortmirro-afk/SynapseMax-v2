@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -129,7 +131,7 @@ class _HexagonPainter extends CustomPainter {
     final radius = size.width * .39;
     final points = List<Offset>.generate(6, (i) {
       final angle = -3.141592653589793 / 2 + i * 3.141592653589793 / 3;
-      return center + Offset(radius * _cos(angle), radius * _sin(angle));
+      return center + Offset(radius * math.cos(angle), radius * math.sin(angle));
     });
     final path = Path()..moveTo(points.first.dx, points.first.dy);
     for (final point in points.skip(1)) {
@@ -147,16 +149,6 @@ class _HexagonPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
-  }
-
-  static double _cos(double value) => value == 0 ? 1 : _trig(value, true);
-  static double _sin(double value) => _trig(value, false);
-  static double _trig(double value, bool cosine) {
-    // The six angles are exact multiples of 60 degrees; this avoids an extra math import.
-    final normalized = ((value / (3.141592653589793 / 3)).round() % 6 + 6) % 6;
-    const cosValues = [1.0, .5, -.5, -1.0, -.5, .5];
-    const sinValues = [0.0, .866025403784, .866025403784, 0.0, -.866025403784, -.866025403784];
-    return cosine ? cosValues[normalized] : sinValues[normalized];
   }
 
   @override
