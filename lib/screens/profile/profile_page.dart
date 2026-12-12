@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, FilteringTextInputFormatter, LengthLimitingTextInputFormatter, TextInputFormatter;
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../data/account/account_sync.dart';
 import '../../data/sources/addons.dart';
 import '../../data/sources/plugins/js_plugins.dart' show PluginEntry, PluginLog, PluginRepoInfo, PluginRepos;
 import '../../data/sources/plugins/plugin_catalogs.dart' show PluginCatalogs;
@@ -24,7 +23,6 @@ import '../../data/sources/film_sources/film_sources.dart';
 import '../../data/sources/film_sources/source_settings.dart';
 import '../../data/sources/torrents.dart';
 import '../../data/playback/intro_db.dart' show SegmentKind;
-import '../../data/account/account.dart';
 import '../../core/platform/device_performance.dart' show DevicePerformance;
 import '../../core/platform/platform_detector.dart' show PlatformDetector;
 import '../../core/platform/tizen_tv.dart';
@@ -32,11 +30,6 @@ import '../../data/phone_edit/phone_session.dart';
 import '../../data/playback/playback_report.dart';
 import '../../data/playback/player_engine.dart';
 import '../player/player_info.dart' show showReportCard;
-import '../../data/party/party.dart';
-import '../../data/party/friends.dart';
-import '../party/friends_view.dart';
-import '../party/party_widgets.dart';
-import 'account_sheet.dart';
 import 'phone_edit_dialog.dart';
 import 'recent_playbacks.dart';
 import '../../data/usenet/usenet.dart' show Usenet;
@@ -91,16 +84,15 @@ Color get _card => VyseColors.surface;
 const _danger = Color(0xFFF26B6B);
 
 enum _Tab {
-  account('Account', 'Your profile, sign-in and sync.', Icons.person_outline_rounded),
-  party('Party profile', 'How everyone in Party sees you.', Icons.public_rounded),
+  profile('Profile', 'Your local profile, avatar and people who use this device.', Icons.person_outline_rounded),
   appearance('Appearance', 'The ambient light behind every page, how Home looks, and what the navbar shows.', Icons.palette_outlined),
-  addons('Addons', 'Stremio addons for catalogs, details, sources and subtitles. Synced with your account.', Icons.extension_outlined),
-  sources('Sources', 'Where films and shows play from, and in what order. Synced with your account.', Icons.dns_outlined),
+  addons('Addons', 'Stremio addons for catalogs, details, sources and subtitles. Saved on this device.', Icons.extension_outlined),
+  sources('Sources', 'Where films and shows play from, and in what order. Saved on this device.', Icons.dns_outlined),
   debrid('Debrid', 'Stream torrents from a debrid service instead of peer to peer. Saved on this device.', Icons.cloud_download_outlined),
   usenet('Usenet', 'Your own Usenet providers and Newznab indexers, searched and played straight from this device. Saved on this device.', Icons.newspaper_outlined),
   playback('Playback', 'How videos play by default. Saved on this device.', Icons.play_circle_outline_rounded),
   subtitles('Subtitles', 'Default captions for the player. Saved on this device.', Icons.closed_caption_outlined),
-  about('About', 'VyseTV, its version and where to find us.', Icons.info_outline_rounded),
+  about('About', 'SynapseMax, its version and app information.', Icons.info_outline_rounded),
   danger('Danger Zone', "Resets that can't be undone.", Icons.warning_amber_rounded);
 
   const _Tab(this.label, this.blurb, this.icon);
@@ -125,8 +117,8 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
-  static _Tab _last = _Tab.account;
-  late _Tab _tab = widget.partyProfile ? (_last = _Tab.party) : (widget.addons ? (_last = _Tab.addons) : _last);
+  static _Tab _last = _Tab.profile;
+  late _Tab _tab = widget.addons ? (_last = _Tab.addons) : _last;
   final _scroll = ScrollController();
 
   @override
@@ -153,8 +145,7 @@ class _ProfilePageState extends State<ProfilePage> {
           Text(_tab.blurb, style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
           const SizedBox(height: 26),
           switch (_tab) {
-            _Tab.account => const _AccountTab(),
-            _Tab.party => const _PartyTab(),
+            _Tab.profile => const _LocalProfileTab(),
             _Tab.appearance => const _AppearanceTab(),
             _Tab.addons => const _AddonsTab(),
             _Tab.sources => const _SourcesTab(),
@@ -303,44 +294,6 @@ class _Header extends StatelessWidget {
               child: const Icon(Icons.edit_rounded, size: 13, color: Colors.black),
             ),
           ),
-        ],
-      ),
-    );
-
-    final info = ListenableBuilder(
-      listenable: Listenable.merge([AppSettings.displayName, Account.user]),
-      builder: (context, _) {
-        final u = Account.user.value;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              AppSettings.displayName.value,
-              style: TextStyle(fontSize: phone ? 28 : 40, fontWeight: FontWeight.w800, letterSpacing: -1.2, height: 1.05),
-            ),
-            const SizedBox(height: 8),
-            Text(u == null ? 'Local profile  ·  not signed in' : '@${u.username}', style: TextStyle(fontSize: 14, color: VyseColors.textDim)),
-            const SizedBox(height: 3),
-            Text(u == null ? 'Sign in to use your profile on every device' : u.email, style: TextStyle(fontSize: 12.5, color: VyseColors.textFaint)),
-          ],
-        );
-      },
-    );
-
-    final actions = ValueListenableBuilder<AccountUser?>(
-      valueListenable: Account.user,
-      builder: (context, u, _) => Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          // On a TV: change everything here from a phone instead of with the remote.
-          if (PlatformDetector.isTV() && PhoneSession.available)
-            _SmallButton(label: 'Edit on your phone', icon: Icons.qr_code_2_rounded, onTap: () => showPhoneEditDialog(context)),
-          if (u == null) ...[
-            _SmallButton(label: 'Create account', onTap: () => showAccountSheet(context, register: true)),
-            _SmallButton(label: 'Sign in', onTap: () => showAccountSheet(context), primary: true),
-          ] else
-            _SmallButton(label: 'Sign out', icon: Icons.logout_rounded, onTap: Account.signOut),
         ],
       ),
     );
@@ -1029,8 +982,8 @@ class _Dropdown<T> extends StatelessWidget {
 
 // ───────────────────────── Tabs ─────────────────────────
 
-class _AccountTab extends StatelessWidget {
-  const _AccountTab();
+class _LocalProfileTab extends StatelessWidget {
+  const _LocalProfileTab();
 
   Future<void> _rename(BuildContext context) async {
     final c = TextEditingController(text: AppSettings.displayName.value);
@@ -1038,18 +991,8 @@ class _AccountTab extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: VyseColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Display name', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-        content: SizedBox(
-          width: 360,
-          child: TextField(
-            controller: c,
-            autofocus: true,
-            maxLength: 24,
-            onSubmitted: (v) => Navigator.pop(ctx, v),
-            decoration: const InputDecoration(hintText: 'Your name'),
-          ),
-        ),
+        title: const Text('Display name'),
+        content: SizedBox(width: 360, child: TextField(controller: c, autofocus: true, maxLength: 24)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Save')),
@@ -1064,8 +1007,17 @@ class _AccountTab extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     children: [
       _Section(
-        title: 'Profile',
+        title: 'This device',
+        subtitle: 'Your profile and viewing data stay on this device. No app account or sign-in is required.',
         children: [
+          ValueListenableBuilder<String>(
+            valueListenable: AppSettings.displayName,
+            builder: (context, name, _) => _Row(
+              title: 'Display name',
+              subtitle: name,
+              trailing: _SmallButton(label: 'Rename', onTap: () => _rename(context)),
+            ),
+          ),
           ValueListenableBuilder(
             valueListenable: AppSettings.avatarLabel,
             builder: (context, label, _) => _Row(
@@ -1081,76 +1033,15 @@ class _AccountTab extends StatelessWidget {
               ),
             ),
           ),
-          ValueListenableBuilder(
-            valueListenable: AppSettings.displayName,
-            builder: (context, name, _) => _Row(
-              title: 'Display name',
-              subtitle: name,
-              trailing: _SmallButton(label: 'Rename', onTap: () => _rename(context)),
-            ),
-          ),
-          // Who's watching? (profiles/profiles_page.dart)
           ValueListenableBuilder<List<Profile>>(
             valueListenable: Profiles.list,
             builder: (context, list, _) => _Row(
-              title: 'Profiles',
-              subtitle: list.isEmpty
-                  ? 'Up to ${Profiles.most} people, each with their own Continue watching, lists, settings and Trakt, Simkl and AniList'
-                  : 'Watching as ${Profiles.current?.name ?? 'you'} · ${list.length} of ${Profiles.most} profiles',
-              trailing: _SmallButton(label: list.isEmpty ? 'Add a profile' : 'Switch', onTap: () => openProfiles(context)),
+              title: 'Local profiles',
+              subtitle: list.isEmpty ? 'Create profiles for different people on this device.' : 'Watching as ${Profiles.current?.name ?? 'you'} · ${list.length} of ${Profiles.most}',
+              trailing: _SmallButton(label: list.isEmpty ? 'Add a profile' : 'Switch / manage', onTap: () => openProfiles(context)),
             ),
           ),
         ],
-      ),
-      ValueListenableBuilder<AccountUser?>(
-        valueListenable: Account.user,
-        builder: (context, u, _) => _Section(
-          title: 'Account',
-          subtitle: u == null
-              ? 'Sign in to keep My List, history and reading progress on all your devices.'
-              : 'Your profile follows this account to every device.',
-          children: [
-            if (u == null)
-              _Row(
-                title: 'Not signed in',
-                subtitle: 'Everything is saved on this device for now.',
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _SmallButton(label: 'Create account', onTap: () => showAccountSheet(context, register: true)),
-                    const SizedBox(width: 8),
-                    _SmallButton(label: 'Sign in', primary: true, onTap: () => showAccountSheet(context)),
-                  ],
-                ),
-              )
-            else
-              _Row(
-                title: '@${u.username}',
-                subtitleWidget: ValueListenableBuilder<String>(
-                  valueListenable: AccountSync.status,
-                  builder: (context, s, _) =>
-                      Text(s.isEmpty ? u.email : '${u.email}  ·  $s', style: TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
-                ),
-                subtitle: u.email,
-                trailing: _SmallButton(label: 'Sign out', icon: Icons.logout_rounded, onTap: Account.signOut),
-              ),
-          ],
-        ),
-      ),
-      ValueListenableBuilder<AccountUser?>(
-        valueListenable: Account.user,
-        builder: (context, u, _) => _Section(
-          title: 'Password',
-          children: [
-            _Row(
-              title: 'Change password',
-              subtitle: u == null ? 'Sign in to change your password.' : 'Your other devices get signed out when you change it.',
-              trailing: u == null
-                  ? _SmallButton(label: 'Sign in', onTap: () => showAccountSheet(context))
-                  : _SmallButton(label: 'Change', onTap: () => showAccountSheet(context, changePassword: true)),
-            ),
-          ],
-        ),
       ),
       const _ConnectedServices(),
       if (DiscordStatus.here) const _DiscordSection(),
@@ -1158,8 +1049,6 @@ class _AccountTab extends StatelessWidget {
   );
 }
 
-/// A computer: your Discord status says what you're doing here (data/discord). Phones and TVs
-/// have no way to set one, so they have no such section.
 class _DiscordSection extends StatelessWidget {
   const _DiscordSection();
 
@@ -1294,196 +1183,6 @@ class _ConnectedServices extends StatelessWidget {
               subtitle: 'Finishing episode 1 of something you completed starts a rewatch there',
               trailing: _Toggle(AppSettings.trackRewatches),
             ),
-        ],
-      );
-    },
-  );
-}
-
-class _PartyTab extends StatelessWidget {
-  const _PartyTab();
-
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder<AccountUser?>(
-    valueListenable: Account.user,
-    builder: (context, u, _) {
-      if (u == null) {
-        return _Section(
-          title: 'Your Party profile',
-          subtitle: 'Bio, banner, privacy and status belong to your account.',
-          children: [
-            _Row(
-              title: 'Not signed in',
-              subtitle: 'Sign in to set up how others see you.',
-              trailing: _SmallButton(label: 'Sign in', primary: true, onTap: () => showAccountSheet(context)),
-            ),
-          ],
-        );
-      }
-      final phone = Layout.isPhone(context);
-      final preview = ListenableBuilder(
-        listenable: Listenable.merge([AppSettings.displayName, AppSettings.avatarUrl]),
-        builder: (context, _) => PartyProfileCard(profile: PartyProfile.mine()!, preview: true),
-      );
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'PREVIEW',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .8, color: VyseColors.textDim),
-          ),
-          const SizedBox(height: 10),
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: phone ? double.infinity : 380),
-            child: preview,
-          ),
-          const SizedBox(height: 34),
-          _Section(
-            title: 'Look',
-            children: [
-              ValueListenableBuilder(
-                valueListenable: AppSettings.avatarLabel,
-                builder: (context, label, _) => _Row(
-                  title: 'Avatar',
-                  subtitle: label ?? 'Default',
-                  trailing: _SmallButton(label: 'Change', onTap: () => showAvatarPicker(context)),
-                ),
-              ),
-              _Row(
-                title: 'Banner',
-                subtitle: u.bannerUrl.isEmpty ? 'None yet. A colour from your username shows instead.' : 'Shown across the top of your profile.',
-                trailing: _SmallButton(label: u.bannerUrl.isEmpty ? 'Add' : 'Change', onTap: () => showBannerDialog(context)),
-              ),
-              _Row(
-                title: 'Bio',
-                subtitle: u.bio.isEmpty ? 'A few words about you.' : u.bio,
-                trailing: _SmallButton(
-                  label: 'Edit',
-                  onTap: () async {
-                    final v = await showTextEditDialog(context, title: 'Bio', initial: u.bio, maxLength: 190, maxLines: 4, hint: 'Movies, shows, vibes…');
-                    if (v != null && v != u.bio && context.mounted) await saveProfile(context, {'bio': v});
-                  },
-                ),
-              ),
-              _Row(
-                title: 'Status line',
-                subtitle: u.customStatus.isEmpty ? 'Shows under your name, e.g. "rewatching Dark".' : u.customStatus,
-                trailing: _SmallButton(
-                  label: 'Edit',
-                  onTap: () async {
-                    final v = await showTextEditDialog(context, title: 'Status line', initial: u.customStatus, maxLength: 80, hint: 'What are you up to?');
-                    if (v != null && v != u.customStatus && context.mounted) await saveProfile(context, {'customStatus': v});
-                  },
-                ),
-              ),
-            ],
-          ),
-          _Section(
-            title: 'Privacy',
-            children: [
-              _Row(
-                title: 'Profile',
-                subtitle: u.private
-                    ? "Private. Nobody can add you or message you, and only friends see your bio, banner, status line and what you watch. You can still add people, and once you're friends it works both ways."
-                    : 'Public. Anyone can add you and see your profile and what you watch. Friends can message you.',
-                below: _Choice<bool>(
-                  value: u.private,
-                  options: const [false, true],
-                  label: (v) => v ? 'Private' : 'Public',
-                  onChanged: (v) => saveProfile(context, {'visibility': v ? 'private' : 'public'}),
-                ),
-              ),
-              _Row(
-                title: 'Online list',
-                subtitle: u.onlineListHidden
-                    ? "Hidden. You never appear in Party's online list, but your profile still shows when you're online. To look offline everywhere, set Status to Invisible."
-                    : u.private
-                    ? "Shown. You appear in Party's online list with your name and avatar; your status line and what you watch stay with friends."
-                    : "Shown. You appear in Party's online list, with what you're watching.",
-                below: _Choice<bool>(
-                  value: u.onlineListHidden,
-                  options: const [false, true],
-                  label: (v) => v ? 'Hide' : 'Show',
-                  onChanged: (v) => saveProfile(context, {'onlineList': v ? 'hide' : 'show'}),
-                ),
-              ),
-              _Row(
-                title: 'Who can message me',
-                subtitle: 'Messages disappear 24 hours after they are sent.',
-                below: _Choice<bool>(
-                  value: u.dmsOff,
-                  options: const [false, true],
-                  label: (v) => v ? 'Nobody' : 'Friends',
-                  onChanged: (v) => saveProfile(context, {'dmPolicy': v ? 'nobody' : 'friends'}),
-                ),
-              ),
-              _Row(
-                title: "Show what I'm watching",
-                subtitle: u.private
-                    ? 'Only your friends see the title you have playing while your profile is private.'
-                    : 'Your profile and the online list show the title you have playing.',
-                trailing: _Switch(value: !u.hideActivity, onChanged: (v) => saveProfile(context, {'hideActivity': !v})),
-              ),
-              _Row(
-                title: 'Show my library',
-                subtitle: u.private
-                    ? 'Friends can open your My List, liked songs, public playlists and the artists you follow from your profile.'
-                    : 'People can open your My List, liked songs, public playlists and the artists you follow from your profile.',
-                trailing: _Toggle(AppSettings.partyLibrary),
-              ),
-              _Row(
-                title: 'Music autoplay',
-                subtitle: 'When your queue runs out, keep playing songs like the last one.',
-                trailing: _Toggle(AppSettings.musicAutoplay),
-              ),
-              ValueListenableBuilder<FriendLists>(
-                valueListenable: Friends.lists,
-                builder: (context, l, _) => _Row(
-                  title: 'Blocked people',
-                  subtitle: l.blocked.isEmpty
-                      ? "Nobody. Blocked people can't add you, message you or see your profile."
-                      : '${l.blocked.length} blocked. They can\'t add you, message you or see your profile.',
-                  trailing: _SmallButton(label: 'Manage', onTap: () => showBlockedDialog(context)),
-                ),
-              ),
-              _Row(
-                title: 'Party rules',
-                subtitle: switch (u.termsAt) {
-                  final d? => 'You accepted these on ${d.day} ${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month - 1]} ${d.year}.',
-                  null => 'What everyone in Party agrees to.',
-                },
-                trailing: _SmallButton(label: 'Read', onTap: () => showPartyRules(context)),
-              ),
-            ],
-          ),
-          _Section(
-            title: 'Status',
-            children: [
-              _Row(
-                title: 'Show me as',
-                subtitle: switch (u.statusMode) {
-                  'idle' => 'Idle: you look away from keyboard.',
-                  'dnd' => 'Do not disturb: no message pop-ups.',
-                  'invisible' => 'Invisible: you appear offline but can use everything.',
-                  _ => 'Online: everyone sees when you are around.',
-                },
-                below: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal, // four options don't fit a phone's width
-                  child: _Choice<String>(
-                    value: u.statusMode,
-                    options: const ['online', 'idle', 'dnd', 'invisible'],
-                    label: (v) => switch (v) {
-                      'idle' => 'Idle',
-                      'dnd' => 'Do not disturb',
-                      'invisible' => 'Invisible',
-                      _ => 'Online',
-                    },
-                    onChanged: (v) => saveProfile(context, {'statusMode': v}),
-                  ),
-                ),
-              ),
-            ],
-          ),
         ],
       );
     },
@@ -3450,113 +3149,9 @@ class _DangerTab extends StatelessWidget {
           ),
         ],
       ),
-      ValueListenableBuilder(
-        valueListenable: Account.user,
-        builder: (context, u, _) => u == null
-            ? const SizedBox.shrink()
-            : _Section(
-                title: 'Account',
-                children: [
-                  _Row(
-                    title: 'Delete account',
-                    subtitle: 'Deletes @${u.username} with your profile, friends, messages and synced data. This can\'t be undone.',
-                    trailing: _SmallButton(
-                      label: 'Delete',
-                      danger: true,
-                      onTap: () async {
-                        final gone = await showDialog<bool>(context: context, builder: (_) => const _DeleteAccountDialog());
-                        if (gone == true && context.mounted) _done(context, 'Account deleted', Icons.person_off_rounded);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-      ),
     ],
   );
 }
-
-/// Asks for the password before the account is deleted for good.
-class _DeleteAccountDialog extends StatefulWidget {
-  const _DeleteAccountDialog();
-
-  @override
-  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
-}
-
-class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
-  final _password = TextEditingController();
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _password.dispose();
-    super.dispose();
-  }
-
-  Future<void> _delete() async {
-    if (_busy || _password.text.isEmpty) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final problem = await Account.deleteAccount(_password.text);
-    if (!mounted) return;
-    if (problem == null) return Navigator.pop(context, true);
-    setState(() {
-      _busy = false;
-      _error = problem;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: VyseColors.surface,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-    title: const Text('Delete your account?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-    content: SizedBox(
-      width: 380,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            "Your profile, friends, messages and everything synced to your account are deleted from the server. What's saved on this device stays.",
-            style: TextStyle(color: VyseColors.textDim, height: 1.35),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _password,
-            obscureText: true,
-            autofocus: true,
-            enabled: !_busy,
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) => _delete(),
-            cursorColor: VyseColors.accent,
-            decoration: InputDecoration(
-              hintText: 'Your password',
-              hintStyle: TextStyle(color: VyseColors.textFaint, fontSize: 14),
-              errorText: _error,
-            ),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(onPressed: _busy ? null : () => Navigator.pop(context, false), child: const Text('Cancel')),
-      TextButton(
-        onPressed: _busy || _password.text.isEmpty ? null : _delete,
-        child: Text(
-          _busy ? 'Deleting…' : 'Delete for good',
-          style: TextStyle(color: _busy || _password.text.isEmpty ? VyseColors.textFaint : _danger, fontWeight: FontWeight.w700),
-        ),
-      ),
-    ],
-  );
-}
-
-// ───────────────────────── Addons ─────────────────────────
 
 class _AddonsTab extends StatefulWidget {
   const _AddonsTab();
