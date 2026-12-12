@@ -88,6 +88,9 @@ abstract final class NavLayout {
   /// version has, the first section shows anyway.
   static List<NavItem> get visible {
     final list = all, off = _ids(AppSettings.navOff.value).toSet();
+    // Migrate the previous default visibility once: Party is gone and Manga is now visible.
+    if (AppSettings.navOff.value == 'party,manga,music,audiobooks,live') off.remove('manga');
+    off.remove('party');
     final on = [for (final s in list) if (!off.contains(s.id)) s];
     return on.isEmpty ? [list.first] : on;
   }
