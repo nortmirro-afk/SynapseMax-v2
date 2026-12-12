@@ -18,7 +18,7 @@ import 'tv_theme.dart';
 /// once ([rebuildForTheme]).
 class VyseColors {
   // (until the app is built: the default theme's, VyseTV's own amber on navy)
-  static ColorScheme _s = synapseScheme(const Color(0xFFB49A72), Brightness.dark);
+  static ColorScheme _s = synapseScheme(const Color(0xFFE32636), Brightness.dark);
 
   /// Takes [scheme]'s colours. True when they changed (the caller then rebuilds the app).
   static bool use(ColorScheme scheme) {
@@ -70,7 +70,7 @@ class VyseColors {
   static RadialGradient? haze(double alpha) {
     if (!AppSettings.solidStyle) {
       final a = light ? alpha * .6 : alpha;
-      return RadialGradient(colors: [const Color(0xFFFF8A1A).withValues(alpha: a), violet.withValues(alpha: a * .5), violet.withValues(alpha: 0)], stops: const [0, .45, 1]);
+      return null;
     }
     if (!AppSettings.theme.glow || light || tvLook) return null;
     return RadialGradient(colors: [accent.withValues(alpha: alpha), accent.withValues(alpha: alpha * .4), accent.withValues(alpha: 0)], stops: const [0, .45, 1]);
@@ -85,7 +85,7 @@ class VyseColors {
     return hsl.withHue((hsl.hue - 10) % 360).withLightness((hsl.lightness - .08).clamp(0, 1)).toColor();
   }
 
-  static const violet = Color(0xFF817B6D);
+  static const violet = Color(0xFF5A1720);
   static const star = Color(0xFFFFC23A);
 }
 
@@ -125,7 +125,7 @@ String? get appFont => defaultTargetPlatform == TargetPlatform.windows ? 'Segoe 
 ColorScheme schemeFor(Brightness brightness, {ColorScheme? system}) {
   final picked = AppSettings.theme;
   if (!AppSettings.solidStyle) return synapseScheme(picked.color, brightness);
-  if (picked.id != 'vyse') return ColorScheme.fromSeed(seedColor: picked.color, brightness: brightness);
+  if (picked.id != 'synapse') return ColorScheme.fromSeed(seedColor: picked.color, brightness: brightness);
   return system ?? monoScheme(brightness);
 }
 
@@ -160,24 +160,24 @@ ColorScheme synapseScheme(Color accent, Brightness brightness) {
 /// (with its amber, the Vyse theme).
 const graphiteScheme = ColorScheme(
   brightness: Brightness.dark,
-  primary: Color(0xFFFFA53A),
+  primary: Color(0xFFE32636),
   onPrimary: Color(0xFF000000),
-  primaryContainer: Color(0xFF5A3A12),
-  onPrimaryContainer: Color(0xFFFFDDB5),
-  secondary: Color(0xFF9A927F),
+  primaryContainer: Color(0xFF5A1720),
+  onPrimaryContainer: Color(0xFFFFDADF),
+  secondary: Color(0xFFB7A0A2),
   onSecondary: Color(0xFFFFFFFF),
   secondaryContainer: Color(0xFF302E29),
   onSecondaryContainer: Color(0xFFE4DED2),
-  tertiary: Color(0xFFFFC23A),
+  tertiary: Color(0xFFE32636),
   onTertiary: Color(0xFF000000),
   error: Color(0xFFFF6B5B),
   onError: Color(0xFF000000),
-  surface: Color(0xFF11110F),
+  surface: Color(0xFF050505),
   onSurface: Color(0xFFF1EEE7),
   onSurfaceVariant: Color(0xFFB3ADA1),
-  surfaceContainerLowest: Color(0xFF0C0C0B),
-  surfaceContainerLow: Color(0xFF171715),
-  surfaceContainer: Color(0xFF1C1B18),
+  surfaceContainerLowest: Color(0xFF000000),
+  surfaceContainerLow: Color(0xFF0A0A0A),
+  surfaceContainer: Color(0xFF111111),
   surfaceContainerHigh: Color(0xFF252420),
   surfaceContainerHighest: Color(0xFF302E29),
   outline: Color(0xFF777166),
@@ -365,7 +365,7 @@ ColorScheme monoScheme(Brightness brightness) => brightness == Brightness.dark
 ThemeData _tvTheme() {
   final picked = AppSettings.theme;
   // (VyseTV's own style: the navy and the theme's accent, here too)
-  final scheme = AppSettings.solidStyle ? tvColorScheme(seed: picked.id == 'vyse' ? null : picked.color) : synapseScheme(picked.color, Brightness.dark);
+  final scheme = AppSettings.solidStyle ? tvColorScheme(seed: picked.id == 'synapse' ? null : picked.color) : synapseScheme(picked.color, Brightness.dark);
   final base = ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
