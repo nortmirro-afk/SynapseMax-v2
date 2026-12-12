@@ -298,6 +298,26 @@ class _Header extends StatelessWidget {
       ),
     );
 
+    final info = ValueListenableBuilder<String>(
+      valueListenable: AppSettings.displayName,
+      builder: (context, name, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(name, style: TextStyle(fontSize: phone ? 28 : 40, fontWeight: FontWeight.w800, letterSpacing: -1.2, height: 1.05)),
+          const SizedBox(height: 8),
+          Text('Local profile · saved on this device', style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
+        ],
+      ),
+    );
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (PlatformDetector.isTV() && PhoneSession.available)
+          _SmallButton(label: 'Edit on your phone', icon: Icons.qr_code_2_rounded, onTap: () => showPhoneEditDialog(context)),
+      ],
+    );
+
     if (phone) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
